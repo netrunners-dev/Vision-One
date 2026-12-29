@@ -6,6 +6,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.SystemClock
 import dev.netrunners.visionone.ai.AiEngine
 import dev.netrunners.visionone.ai.EngineActivity
 import dev.netrunners.visionone.ai.Heard
@@ -75,7 +76,21 @@ private fun playDemoMusic(context: Context) = MediaSession(context, "demo").run 
             .putLong(MediaMetadata.METADATA_KEY_DURATION, 200_000)
             .build(),
     )
-    setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 83_000, 1f).build())
+    var position = 83_000L
+    var since = 0L // 0 while it is paused
+    fun play(on: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        if (since > 0) position += now - since
+        since = if (on) now else 0
+        setPlaybackState(PlaybackState.Builder().setState(if (on) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, position, 1f).build())
+    }
+    setCallback(
+        object : MediaSession.Callback() {
+            override fun onPlay() = play(true)
+            override fun onPause() = play(false)
+        },
+    )
+    play(true)
     isActive = true
 }
 
