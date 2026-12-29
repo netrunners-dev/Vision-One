@@ -54,18 +54,18 @@ class Assistant(
                 }
         }
         val question = heard.trim().toString()
-        if (question.isNotEmpty()) return@guarded answer(question)
+        if (question.isNotEmpty()) return@guarded answer(question, language)
         cancelled = true
         enter(Phase.Idle)
     }
 
-    suspend fun ask(question: String) = guarded { answer(question.trim()) }
+    suspend fun ask(question: String, language: Language) = guarded { answer(question.trim(), language) }
 
     fun clear() {
         _chat.value = Chat()
     }
 
-    private suspend fun answer(question: String) {
+    private suspend fun answer(question: String, language: Language) {
         _chat.update { it.copy(turns = it.turns + Turn(fromUser = true, question), heard = "") }
         parseTimer(question)?.let {
             startTimer(it)
@@ -75,7 +75,7 @@ class Assistant(
         enter(Phase.Thinking)
         val latin = !settings.current().cyrillic
         val text = StringBuilder()
-        engine.answer(_chat.value.turns.takeLast(MAX_TURNS), settings.current().assistantModel).collect { piece ->
+        engine.answer(_chat.value.turns.takeLast(MAX_TURNS), language, settings.current().assistantModel).collect { piece ->
             val clean = piece.filterNot { it in MARKDOWN }.let { if (latin) it.toLatin() else it }
             if (clean.isEmpty() || (text.isEmpty() && clean.isBlank())) return@collect
             text.append(clean)

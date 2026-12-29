@@ -20,6 +20,7 @@ import io.tether.qvac.sdk.models
 import io.tether.qvac.sdk.run
 import io.tether.qvac.sdk.speech
 import io.tether.qvac.sdk.translation
+import java.util.Collections
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,10 +49,17 @@ class QvacEngine(private val context: Context) : AiEngine {
     private val mutex = Mutex()
     private var client: QvacClient? = null
 
+    /** Earlier turns of a conversation are needed in English again with every question. */
+    private val translations: MutableMap<String, String> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>() {
+            override fun removeEldestEntry(eldest: Map.Entry<String, String>) = size > 100
+        },
+    )
+
     /** Loaded model ids by what they were loaded for. */
     private val loaded = mutableMapOf<Purpose, Loaded>()
 
-    private enum class Purpose { Speech, Assistant, Translation }
+    private enum class Purpose { Speech, Assistant, ToEnglish, FromEnglish }
     private data class Loaded(val key: String, val id: String)
 
     override fun transcribe(audio: Flow<ByteArray>, language: Language, model: String?): Flow<Heard> = flow<Heard> {
@@ -67,7 +75,11 @@ class QvacEngine(private val context: Context) : AiEngine {
     }.catch { throw recover(it) }
 
     override suspend fun translate(text: String, from: Language, to: Language): String {
-        val model = if (from == Language.English) Models.BERGAMOT_EN_SR else Models.BERGAMOT_SR_EN
+        val fromEnglish = from == Language.English
+        val model = if (fromEnglish) Models.BERGAMOT_EN_SR else Models.BERGAMOT_SR_EN
+        // The model reads both scripts, but in Latin it turns Novi Sad into New York.
+        val source = if (from == Language.Serbian) text.toCyrillic() else text
+        translations[source]?.let { return it }
         val config = buildJsonObject {
             put("engine", "Bergamot")
             put("from", from.code)
@@ -76,15 +88,28 @@ class QvacEngine(private val context: Context) : AiEngine {
             put("normalize", 1)
         }
         return try {
-            val id = load(Purpose.Translation, model to "Bergamot", model.name, config)
+            val id = load(if (fromEnglish) Purpose.FromEnglish else Purpose.ToEnglish, model to "Bergamot", model.name, config)
             // The direction is part of the loaded model. Passing it here again is an error.
-            connected().translation.run(modelId = id, text = text, modelType = model.engine, stream = false).text().trim()
+            connected().translation.run(modelId = id, text = source, modelType = model.engine, stream = false).text().trim()
+                .also { translations[source] = it }
         } catch (e: Exception) {
             throw recover(e)
         }
     }
 
-    override fun answer(turns: List<Turn>, model: String?): Flow<String> = flow {
+    /**
+     * Models that fit on a phone hardly know Serbian, but answer well in English. So a Serbian conversation
+     * is translated on the way in, and the answer on the way out, one sentence at a time.
+     */
+    override fun answer(turns: List<Turn>, language: Language, model: String?): Flow<String> {
+        if (language == Language.English) return complete(turns, model)
+        return flow {
+            val english = turns.map { it.copy(text = translate(it.text, language, Language.English)) }
+            complete(english, model).sentences().collect { emit(translate(it, Language.English, language) + " ") }
+        }
+    }
+
+    private fun complete(turns: List<Turn>, model: String?): Flow<String> = flow {
         val source = choose(assistant, model)
         val id = load(Purpose.Assistant, source, source.first.name, llm())
         val run = connected().completion.run(
@@ -201,7 +226,7 @@ class QvacEngine(private val context: Context) : AiEngine {
 
     private companion object {
         const val INSTRUCTIONS =
-            "You answer on the tiny screen of smart glasses. Answer in the language of the question, in one or two short " +
-                "sentences. Use plain text without lists, markdown or emoji. Say so when you do not know."
+            "You answer on the tiny screen of smart glasses. Answer in one or two short sentences. " +
+                "Use plain text without lists, markdown or emoji."
     }
 }

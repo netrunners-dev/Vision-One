@@ -65,7 +65,7 @@ class ControllerTest {
         override fun transcribe(audio: Flow<ByteArray>, language: Language, model: String?) = heard
         var translation: () -> String = { "Драго ми је" }
         override suspend fun translate(text: String, from: Language, to: Language) = translation()
-        override fun answer(turns: List<Turn>, model: String?): Flow<String> = answer.also { asked = turns }
+        override fun answer(turns: List<Turn>, language: Language, model: String?): Flow<String> = answer.also { asked = turns }
         override suspend fun release() {
             releases++
         }

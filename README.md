@@ -113,6 +113,8 @@ The app only talks to the [`AiEngine`](app/src/main/kotlin/dev/netrunners/vision
 | Translation | Bergamot | 49 MB |
 | Assistant | Qwen3 1.7B or 0.6B | 1057 MB or 382 MB |
 
+Models of this size know little Serbian. A Serbian conversation is therefore translated to English for the assistant, and the answer back.
+
 ## Credits
 
 - **Designer and firmware**: [nikolchaa](https://github.com/nikolchaa) ([LinkedIn](https://www.linkedin.com/in/nikolchaa/))

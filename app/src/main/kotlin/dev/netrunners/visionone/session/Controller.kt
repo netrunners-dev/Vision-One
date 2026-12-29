@@ -113,7 +113,7 @@ class Controller(
     fun ask(question: String) {
         if (question.isBlank()) return
         show(Mode.Assistant)
-        startWork(Mode.Assistant, listens = false) { assistant.ask(question) }
+        startWork(Mode.Assistant, listens = false) { assistant.ask(question, settings.current().spokenByUser) }
     }
 
     fun newChat() {

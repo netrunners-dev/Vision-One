@@ -128,7 +128,7 @@ private class DemoEngine : AiEngine {
         return PHRASES[text] ?: PHRASES.entries.firstOrNull { it.value == text }?.key ?: text
     }
 
-    override fun answer(turns: List<Turn>, model: String?): Flow<String> = flow {
+    override fun answer(turns: List<Turn>, language: Language, model: String?): Flow<String> = flow {
         delay(1200)
         val answer = if ("Niš" in turns.last().text) {
             "Niš ima oko 180 hiljada stanovnika u samom gradu, i oko 250 hiljada sa okolinom."
