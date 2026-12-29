@@ -53,6 +53,8 @@
     <string name="downloading">Downloading %1$s: %2$d%%</string>
     <string name="loading">Loading %s…</string>
     <string name="engine_unavailable">AI features need a phone with a 64-bit Arm processor.</string>
+    <string name="needs_wifi">%1$s is not on the phone yet. Connect to Wi-Fi to download it (%2$d MB).</string>
+    <string name="engine_stopped">The AI engine stopped. Try again.</string>
     <string name="microphone_needed">Allow the microphone to use this.</string>
 
     <string name="display">Display</string>

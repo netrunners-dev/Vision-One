@@ -22,13 +22,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,17 +42,27 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.lifecycleScope
 import dev.netrunners.visionone.R
 import dev.netrunners.visionone.ai.Language
 import dev.netrunners.visionone.glasses.Preview
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** What the wearer sees right now. */
 @Composable
 fun GlassesPreview(preview: Preview, modifier: Modifier = Modifier) {
     val bitmap = remember { Bitmap.createBitmap(Preview.WIDTH, Preview.HEIGHT, Bitmap.Config.RGB_565) }
     var frame by remember { mutableIntStateOf(0) }
-    LaunchedEffect(preview) {
-        while (true) withFrameMillis { if (preview.render(bitmap)) frame++ }
+    LifecycleStartEffect(preview) {
+        val drawing = lifecycleScope.launch {
+            while (true) {
+                if (preview.render(bitmap)) frame++
+                delay(33)
+            }
+        }
+        onStopOrDispose { drawing.cancel() }
     }
     val description = stringResource(R.string.preview)
     Canvas(

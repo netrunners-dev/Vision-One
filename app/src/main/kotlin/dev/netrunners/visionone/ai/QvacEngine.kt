@@ -1,7 +1,9 @@
 package dev.netrunners.visionone.ai
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Build
+import dev.netrunners.visionone.R
 import io.tether.qvac.sdk.QvacClient
 import io.tether.qvac.sdk.QvacCompletionOptions
 import io.tether.qvac.sdk.QvacGenerationOptions
@@ -115,7 +117,7 @@ class QvacEngine(private val context: Context) : AiEngine {
                 client = null
             }
         }
-        return EngineException("QVAC stopped. Try again.", error)
+        return EngineException(context.getString(R.string.engine_stopped), error)
     }
 
     private suspend fun connected(): QvacClient = mutex.withLock { open() }
@@ -131,6 +133,7 @@ class QvacEngine(private val context: Context) : AiEngine {
                 runCatching { open().models.unload(current.id, clearStorage = false) }
             }
             val (model, title) = source
+            requireWifi(model, title)
             activity.value = EngineActivity.Loading(title)
             try {
                 var id: String? = null
@@ -153,6 +156,13 @@ class QvacEngine(private val context: Context) : AiEngine {
             }
         }
 
+    /** The models are large, so they are never downloaded over mobile data. */
+    private suspend fun requireWifi(model: ModelConstant, title: String) {
+        if (!context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return
+        if (open().models.info(model.name).modelInfo.isCached) return
+        throw EngineException(context.getString(R.string.needs_wifi, title, (model.expectedSize / 1_000_000).toInt()))
+    }
+
     private fun whisper(language: Language) = buildJsonObject {
         put("audioFormat", "s16le")
         put("language", language.code)
@@ -171,7 +181,11 @@ class QvacEngine(private val context: Context) : AiEngine {
             put("maxSpeechDurationS", 7.0) // long sentences appear in parts instead of all at the end
             put("speechPadMs", 100)
         })
-        put("contextParams", buildJsonObject { put("useGpu", true) })
+        // Like the SDK's own Android sample. The GPU is left to the assistant.
+        put("contextParams", buildJsonObject {
+            put("useGpu", false)
+            put("flashAttention", false)
+        })
     }
 
     private fun llm() = buildJsonObject {

@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import dev.netrunners.visionone.glasses.LinkState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -29,9 +30,6 @@ class GlassesService : LifecycleService() {
         val channel = NotificationChannel(CHANNEL, getString(R.string.channel_link), NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         lifecycleScope.launch {
-            combine(graph.glasses.state, graph.controller.listening, ::Pair).collect { (link, listening) -> update(link, listening) }
-        }
-        lifecycleScope.launch {
             val changes = IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED) }
             broadcasts(changes).collect { graph.controller.sendTime() }
         }
@@ -39,7 +37,8 @@ class GlassesService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        update(graph.glasses.state.value, graph.controller.listening.value)
+        // Android ends the app when a service that was started for the foreground stops before it got there.
+        showInForeground(graph.glasses.state.value, listening = intent?.action == LISTEN || graph.controller.listening.value)
         when (intent?.action) {
             DISCONNECT -> {
                 graph.controller.stopWork()
@@ -49,30 +48,37 @@ class GlassesService : LifecycleService() {
             // Also after Android restarted the service, when there is no intent.
             else -> if (canConnect(this)) graph.glasses.start()
         }
+        if (updates == null) {
+            updates = lifecycleScope.launch {
+                combine(graph.glasses.state, graph.controller.listening, ::Pair).collect { (link, listening) ->
+                    if (link != LinkState.Off || listening) {
+                        showInForeground(link, listening)
+                    } else {
+                        ServiceCompat.stopForeground(this@GlassesService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
+                }
+            }
+        }
         return START_STICKY
     }
 
-    private fun update(link: LinkState, listening: Boolean) {
+    private var updates: Job? = null
+
+    private fun showInForeground(link: LinkState, listening: Boolean) {
         var types = 0
         if (canConnect(this)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         if (listening && granted(this, Manifest.permission.RECORD_AUDIO)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (types == 0) return
         try {
-            if (types != 0) ServiceCompat.startForeground(this, 1, notification(link), types)
+            ServiceCompat.startForeground(this, 1, notification(link), types)
         } catch (e: IllegalStateException) {
             // Android refuses when the app is in the background. The link still works until the process ends.
             Log.w("GlassesService", "Not in the foreground", e)
         } catch (e: SecurityException) {
             Log.w("GlassesService", "Not in the foreground", e)
         }
-        if (types == 0 || (link == LinkState.Off && !listening && started)) {
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        }
-        if (link != LinkState.Off || listening) started = true
     }
-
-    /** The service starts a moment before the link does, and must not stop itself in between. */
-    private var started = false
 
     private fun notification(link: LinkState): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -98,7 +104,10 @@ class GlassesService : LifecycleService() {
         fun canConnect(context: Context) = CONNECT_PERMISSIONS.all { granted(context, it) }
 
         fun connect(context: Context) = start(context, null)
-        fun disconnect(context: Context) = start(context, DISCONNECT)
+
+        fun disconnect(context: Context) {
+            context.startService(Intent(context, GlassesService::class.java).setAction(DISCONNECT))
+        }
 
         /** Call before the microphone is used, while the app is on screen. */
         fun listen(context: Context) = start(context, LISTEN)

@@ -51,6 +51,8 @@
     <string name="downloading">Preuzimam %1$s: %2$d%%</string>
     <string name="loading">Učitavam %s…</string>
     <string name="engine_unavailable">Za AI funkcije treba telefon sa 64-bitnim Arm procesorom.</string>
+    <string name="needs_wifi">%1$s još nije na telefonu. Poveži se na Wi-Fi da ga preuzmeš (%2$d MB).</string>
+    <string name="engine_stopped">AI se zaustavio. Probaj ponovo.</string>
     <string name="microphone_needed">Dozvoli mikrofon da bi ovo radilo.</string>
 
     <string name="display">Ekran</string>
