@@ -1,0 +1,95 @@
+# Vision One BLE protocol, version 1
+
+The phone is the BLE central. The glasses are the peripheral and advertise as `Vision One`.
+All AI, networking and state live on the phone. The glasses draw what they are told to draw and keep their own clock.
+
+All integers are little-endian. All text is UTF-8.
+
+## GATT layout
+
+| | UUID | Properties |
+|---|---|---|
+| Service | `7a1e0001-5b0c-4f7e-9d3a-56495349304e` | |
+| RX, phone to glasses | `7a1e0002-5b0c-4f7e-9d3a-56495349304e` | write, encrypted |
+| TX, glasses to phone | `7a1e0003-5b0c-4f7e-9d3a-56495349304e` | notify, encrypted |
+
+- The phone requests an MTU of 247. Everything also works at the default MTU of 23, only slower.
+- Pairing uses LE Secure Connections with a six-digit code shown on the glasses. The bond is stored, so this happens once.
+- The phone writes with response. That gives ordering, delivery and flow control without extra protocol.
+
+## Frames
+
+One ATT write or notification carries one frame. A message is split over as many frames as it needs.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | Flags: bit 0 = first frame, bit 1 = last frame. Other bits are zero. |
+| 1 | 1 | Sequence number. Adds one per frame, wraps at 255, and is separate for each direction. |
+| 2 | n | A slice of the message |
+
+A receiver drops the message it is assembling when:
+
+- the sequence number is not the previous one plus one,
+- a first frame arrives before the previous message ended (the new message is kept),
+- the message grows past 1024 bytes.
+
+It then ignores frames until the next first frame. Both sides reset their sequence state on every new connection, and the first frame after that may carry any sequence number.
+
+## Messages
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | Type |
+| 1 | n | Body |
+
+The length of a message is known from its last frame. Receivers ignore unknown types and ignore extra bytes at the end of a known body, so new fields can be added at the end without a version change.
+
+`str8` is a one-byte length followed by that many bytes of text. `text` is text that runs to the end of the message. Senders cut text on a character boundary, never inside a UTF-8 sequence.
+
+### Phone to glasses
+
+| Type | Name | Body |
+|---|---|---|
+| `0x01` | HELLO | `u8` protocol version |
+| `0x02` | TIME | `u32` Unix time in UTC seconds, `i16` offset from UTC in minutes, `u8` 1 for a 24-hour clock |
+| `0x03` | MODE | `u8` mode |
+| `0x04` | DISPLAY | `u8` brightness 0 to 100, `u8` screen-off delay in seconds (0 = never), `u8` flags: bit 0 = mirror, bit 1 = rotate 180° |
+| `0x10` | CAPTION | `u16` line id, `u8` flags: bit 0 = final, bit 1 = translated; `text` |
+| `0x11` | ASSISTANT | `u8` state; `text` |
+| `0x12` | NOTIFICATION | `u8` seconds to show, `str8` app, `str8` title, `text` body |
+| `0x13` | MUSIC | `u8` 1 when playing, `u16` position in seconds, `u16` duration in seconds, `str8` artist, `text` title |
+| `0x14` | TIMER | `u32` seconds left (0 = stop), `text` label |
+
+Modes: `0` clock, `1` captions, `2` assistant, `3` music.
+
+CAPTION replaces the text of the line with the same id, so a partial result can be corrected while someone is speaking. A new id starts a new line.
+
+ASSISTANT states: `0` listening, `1` thinking, `2` answer text to append, `3` answer complete, `4` error. State `1` clears the previous answer. Long answers scroll by themselves because the glasses have no buttons.
+
+NOTIFICATION is shown over the current mode and then the glasses return to it. TIMER also runs in every mode.
+
+### Glasses to phone
+
+| Type | Name | Body |
+|---|---|---|
+| `0x81` | INFO | `u8` protocol version, `u8` board, `u8` width, `u8` height, `u16` capabilities, `str8` firmware version |
+| `0x82` | STATUS | `u8` battery percent (255 = unknown), `u16` battery millivolts (0 = unknown) |
+
+INFO answers HELLO. STATUS follows INFO, and is sent again when the percentage changes.
+
+Boards: `1` ESP32-C3 SuperMini, `2` ESP32-S3.
+
+Capabilities: bit 0 = battery level, bit 1 = backlight control, bit 2 = microphone, bit 3 = motion sensor. The app hides what the glasses do not have. A microphone needs its own characteristic, which will be added with the first board that has one.
+
+## Connection
+
+1. The phone connects, raises the MTU, subscribes to TX and sends HELLO.
+2. The glasses answer with INFO and STATUS.
+3. If the protocol versions differ, the app says which side needs an update and sends nothing else.
+4. The phone sends TIME, DISPLAY and MODE, then the content of the current mode.
+
+When the link drops, the glasses return to the clock, keep counting time and advertise again. The phone reconnects on its own.
+
+## Test vectors
+
+`docs/protocol-vectors.txt` holds encoded messages and frame sequences. The firmware and the app both run their tests against that file, so the two implementations cannot drift apart.
