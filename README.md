@@ -4,187 +4,120 @@
 <img src="https://i.imgur.com/wsfT3lK.png" width="150"/>
 <br/>
 <b>A gadget that turns any pair of glasses into smart ones</b>
-<br />
-🌐 <a href="https://vision-one.netrunners.work/">vision-one.netrunners.work</a></b>
+<br/>
+🌐 <a href="https://vision-one.netrunners.work/">vision-one.netrunners.work</a>
 </p>
 
+Vision One clips onto the glasses you already wear and shows a small see-through screen in front of one eye.
+The phone does the thinking. Speech, translation and answers run on the phone itself, without a cloud account.
 
-## 📋 Table of Contents
+> This branch is version 2, still in development. Version 1 (Arduino Pro Micro and Flutter) is in [legacy](legacy/README.md)
+> and in the [releases](https://github.com/netrunners-dev/Vision-One/releases).
 
-- **[About](#❓-about)**
-- **[Features](#🔋-features)**
-- **[How to build](#🏗️-how-to-build)**
-  - [Hardware](#hardware)
-    - [Thing you will need](#thing-you-will-need)
-    - [3D Printing](#3d-printing)
-    - [Schema](#schema)
-  - [Software](#software)
-    - [Setup Arduino](#setup-arduino)
-    - [Build application](#build-application)
-- **[Configuration](#⚙️-configuration)**
-- **[Usage](#📝-usage)**
+## What it does
 
-## ❓ About
+- **Captions**: shows what people around you say, with translation between English and Serbian
+- **Assistant**: answers questions by voice or text, understands follow-up questions
+- **Notifications**: messages from the phone, with a switch for every app
+- **Music**: title, artist and progress from any player
+- **Clock and timers**: also by voice, for example "timer for 5 minutes"
 
-Vision One is a gadget that transforms any glasses into a smart device. This attachment seamlessly integrates with your existing glasses, adding a layer of intelligent functionality without affecting your current eyewear!
+![What the glasses show](docs/images/glasses-ui.gif)
 
-![Vision One Gadget](https://i.imgur.com/exA8xss.png)
+![The app](docs/images/app.png)
 
-## 🔋 Features
+The card at the top of the app shows exactly what the glasses show. It runs the same drawing code, so the app can also be tried without glasses.
 
-Some of the features that the Vision One provides are:
+## Repository
 
-- **Real-time Speech To Text**: From now on, even the deaf can hear
-- **AI Mode**: ChatGPT at your fingertips
-- **Music Mode**: Media player inside your glasses
+| Folder | Contents |
+|---|---|
+| [`app`](app) | Android app in Kotlin |
+| [`firmware`](firmware) | Firmware for the ESP32 |
+| [`docs`](docs) | [Bluetooth protocol](docs/protocol.md) and hardware drawings |
+| [`legacy`](legacy) | Version 1 |
 
-## 🏗️ How to build
-### Hardware
+## Hardware
 
-#### Things you will need:
-- Arduino Pro Micro
-- HC-05/06
-- ST7735 TFT LCD 0.96" SPI 80x160px
-- Charging module
-- Li-Ion battery 3.7v 650mAh 
-- Push button
-- Slide switch
-- 10kΩ Resistor
-- DuPont Wires
-- Soldering Iron
-- 3D Printer
-- Paint (optional, in case you want to paint it after printing)
+- ESP32-C3 SuperMini
+- ST7735 0.96" 80x160 SPI display
+- 3.7 V lithium battery with a charging module
 
-#### 3D Printing
-##### Print settings
-- Layer height: 0.08mm-0.10mm
-- Brim: On
-- Supports: Custom preferably (only needed for the main case, for side holes & the slit for the glasses, NOT the letters)
-- Material: PLA
-- Hotend Temps: 210c first layer, 205c other layers
-- Bed Temps: 60c
-- Infill: Doesn't matter
+| Display | ESP32-C3 |
+|---|---|
+| VCC | 3V3 |
+| GND | GND |
+| SCL | GPIO 4 |
+| SDA | GPIO 6 |
+| RES | GPIO 5 |
+| DC | GPIO 10 |
+| CS | GPIO 7 |
+| BLK | GPIO 3 |
 
-##### Files
-3D Printing Files are available [here.](https://github.com/netrunners-dev/Vision-One/releases)
+GPIO 2, 8 and 9 decide how the C3 starts, so leave them free. The pins are set in [`config.h`](firmware/src/config.h).
 
-⚠️ **When printing the "Clip", you should split it into two separate pieces (cut it in half in your preferred slicer) and then glue it together - Why? It's not the easiest model to print and we've had some issues with supports not being easy to remove, causing further issues during the assembly.**
+The battery level needs two equal resistors, for example 220 kΩ, as a divider from the battery to a pin from GPIO 0 to 4.
+Set `kBatteryPin` to that pin.
 
-#### Schema
-While the case is being printed, we can start connecting the components based on this schema. 
+⚠️ Do not connect USB while the battery feeds the 5V pin. The SuperMini has no protection between the two.
 
-⚠️ **The battery checking part of the circuit is not present on the schema due to it not being the most accurate thing out there. Pin 2 is the pin used to check the battery level. You'll need to create a simple voltage divider for this. For this part, you're completely on your own. Sorry!**
+The case for the new board is not ready yet.
 
-![Schema for connecting all components](https://imgur.com/TYIjHpO.png)
+## Build the firmware
 
-Once the components are all connected, before putting them all in the case, [set up the Arduino](#setup-arduino).
+Needs [uv](https://docs.astral.sh/uv/), or [PlatformIO](https://platformio.org/) installed another way.
 
-### Software
+```shell
+cd firmware
+uvx --from platformio==6.2.0 pio run -e c3 -t upload
+```
 
-To build the application, the following software must be installed on your computer:
+If the picture is shifted or the colors are wrong, change the panel settings in `config.h`.
+Mirrored text can be fixed in the app's settings.
 
-- [Arduino IDE](https://www.arduino.cc/en/software)
-- [Flutter (3.16.5)](https://docs.flutter.dev/release/archive)
-- [Java SE 17](https://www.oracle.com/java/technologies/javase/jdk17-archive-downloads.html)
-- [Android Studio](https://developer.android.com/studio)
-- [Git](https://git-scm.com/)
+The protocol and the screens are tested on the computer:
 
-After installing the required tools, follow these steps:
+```shell
+bash firmware/test/host/run.sh
+```
 
-#### Setup Arduino
+## Build the app
 
-1. **Get .ino file**
+Needs Android Studio with SDK 36.1 and NDK 29.0.14206865.
 
-    Head to the [GitHub releases](https://github.com/netrunners-dev/Vision-One/releases) and grab the ```.ino``` file.
+```shell
+cd app
+bash tools/fetch-qvac.sh
+./gradlew installDebug
+```
 
-2. **Flash Arduino**
+The first command downloads the [QVAC SDK](https://github.com/tetherto/qvac) from its release and checks it.
+The app needs Android 12 and a 64-bit Arm phone for the AI features. On the emulator, debug builds use stand-ins with fixed answers.
 
-    Launch the Arduino IDE and open the downloaded .ino file. Connect your Arduino to your computer using a USB cable and upload the code to the Arduino board.
+Run the tests with `./gradlew testDebugUnitTest`.
 
-#### Build the application
+## First use
 
-1. **Clone the repository**
-    ```shell
-    git clone https://github.com/netrunners-dev/Vision-One.git
-    ```
-  
-2. **Navigate to the project directory:**
-    ```shell
-    cd Vision-One
-    ```
+1. Turn on the glasses and tap **Connect** in the app.
+2. Enter the code that the glasses show. This is only needed once.
+3. Allow notification access for messages and music. For an app installed from a file, Android first asks for **Allow restricted settings** in the app info.
+4. Start captions or ask something. The model for it is downloaded the first time, so use Wi-Fi.
 
-3. **Install dependencies**
-   ```shell
-    flutter pub get
-    ```
+## AI
 
-4. **Create and populate the .env template**
-   ```shell
-    OPEN_AI_API_KEY=""
-    ```
-    > File **must** be created inside the lib folder. You can obtain your OpenAI Key [here](https://openai.com/).
+The app only talks to the [`AiEngine`](app/src/main/kotlin/dev/netrunners/visionone/ai/AiEngine.kt) interface. The engine behind it is QVAC:
 
-5. **Build the application**
-   ```shell
-    flutter build apk
-    ```
-    > You should get something like this 
-    ```✓  Built build\app\outputs\flutter-apk\app-release.apk (23.2MB).```
-
-6. **Transfer the .apk file to your phone and install it**
-
-
-## ⚙️ Configuration
-
-1. **Open the Vision One application**
-
-2. **Give the app required permissions**
-
-   ![GIF - How to enable permissions](https://i.imgur.com/UANweEr.gif)
-
-3. **Find the MAC Address of your HC-06**
-   > [This](https://medium.com/@mohamadamgad09/how-to-get-hc-05-hc-06-mac-address-16ed54bf390) can help you.
-
-4. **Connect to the gadget**
-   
-   Enter your MAC address in settings and choose the macro mode.
-   After configuring your settings, press apply and wait for it to connect.
-   
-   ![GIF - How to connect to gadget](https://imgur.com/XQKotli.gif)
-
-
-## 📝 Usage
-
-1. **Default mode**
-
-     When no other modes are active, your device will automatically display the current local time.
-
-2. **Activate Music mode**
-   
-     Tap the music button. This will allow you to play any song or video, with the title, artist, and duration displayed on screen. To deactivate Music Mode, simply tap the button again.
-
-3. **Activate Speech-To-Text mode**
-
-    Tap the speech-to-text button. A "bleep"-like sound will indicate when you can begin speaking. Text will be displayed on the screen, with a slight delay, displaying what the other party is saying. Another "boop" sound will signal the end of speech recognition.
-
-4. **Activate AI mode**
-
-    Tap the AI button. A "bleep" will let you know when it's ready for your question. Once you ask your question, you will hear another "bleep", followed by the answer getting displayed on the screen.
-
-5. **Refresh Battery Level**
-
-    Tapping the battery refresh button in the app will update the battery percentage.
-
-## Contact
-
-If you have any questions, suggestions, or feature requests, please feel free to reach out to us trough our [e-mail](mailto:contact@netrunners.work)!
+| Task | Model | Download |
+|---|---|---|
+| Speech | Whisper Small or Base | 264 MB or 82 MB |
+| Translation | Bergamot | 49 MB |
+| Assistant | Qwen3 1.7B or 0.6B | 1057 MB or 382 MB |
 
 ## Credits
 
-- **Designer + Arduino programmer** - @nikolchaa
-  - [GitHub](https://github.com/nikolchaa)
-  - [LinkedIn](https://www.linkedin.com/in/nikolchaa/)
+- **Designer and firmware**: [nikolchaa](https://github.com/nikolchaa) ([LinkedIn](https://www.linkedin.com/in/nikolchaa/))
+- **Mobile application**: [lukaarakic](https://github.com/lukaarakic) ([LinkedIn](https://www.linkedin.com/in/lukaarakic/))
 
-- **Mobile application developer** - @lukaarakic
-  - [GitHub](https://github.com/lukaarakic)
-  - [LinkedIn](https://www.linkedin.com/in/lukaarakic/)
+Questions and ideas are welcome at [contact@netrunners.work](mailto:contact@netrunners.work).
+
+The glasses use [Roboto Condensed](firmware/assets/fonts/OFL.txt) (SIL Open Font License) and the app uses Material Symbols (Apache 2.0).

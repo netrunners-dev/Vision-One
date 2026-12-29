@@ -63,7 +63,8 @@ class ControllerTest {
         var asked = emptyList<Turn>()
         var releases = 0
         override fun transcribe(audio: Flow<ByteArray>, language: Language, model: String?) = heard
-        override suspend fun translate(text: String, from: Language, to: Language) = "Драго ми је"
+        var translation: () -> String = { "Драго ми је" }
+        override suspend fun translate(text: String, from: Language, to: Language) = translation()
         override fun answer(turns: List<Turn>, model: String?): Flow<String> = answer.also { asked = turns }
         override suspend fun release() {
             releases++
@@ -125,6 +126,16 @@ class ControllerTest {
         )
         assertEquals(listOf("Drago mi je", "Drago mi je"), controller.captions.lines.value.map { it.translation })
         assertFalse(controller.listening.value)
+    }
+
+    @Test
+    fun captionsGoOnWhenTheTranslationFails() = test { controller ->
+        engine.heard = flowOf(Heard.Final("One."), Heard.Final("Two."))
+        engine.translation = { throw EngineException("No model") }
+        controller.startCaptions()
+        settle()
+        assertEquals(listOf("One.", "Two."), controller.captions.lines.value.map { it.text })
+        assertEquals("No model", controller.problem.value)
     }
 
     @Test

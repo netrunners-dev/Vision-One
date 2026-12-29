@@ -46,7 +46,6 @@
     <string name="thinking">Razmišljam…</string>
     <string name="i_speak">Ja govorim</string>
 
-    <string name="no_music">Ništa ne svira</string>
     <string name="music_hint">Pusti pesmu u bilo kom plejeru i pojaviće se na naočarama.</string>
 
     <string name="downloading">Preuzimam %1$s: %2$d%%</string>

@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -228,7 +229,7 @@ class BleGlasses(
             val on = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
             operation(Operation.Descriptor) {
                 if (Build.VERSION.SDK_INT >= 33) {
-                    gatt.writeDescriptor(config, on) == 0
+                    gatt.writeDescriptor(config, on) == BluetoothStatusCodes.SUCCESS
                 } else {
                     @Suppress("DEPRECATION")
                     config.setValue(on) && gatt.writeDescriptor(config)
@@ -241,7 +242,7 @@ class BleGlasses(
             val type = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
             operation(Operation.Write) {
                 if (Build.VERSION.SDK_INT >= 33) {
-                    gatt.writeCharacteristic(rx, frame, type) == 0
+                    gatt.writeCharacteristic(rx, frame, type) == BluetoothStatusCodes.SUCCESS
                 } else {
                     @Suppress("DEPRECATION")
                     rx.setValue(frame) && gatt.apply { rx.writeType = type }.writeCharacteristic(rx)

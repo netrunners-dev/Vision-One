@@ -11,10 +11,11 @@ All integers are little-endian. All text is UTF-8.
 |---|---|---|
 | Service | `7a1e0001-5b0c-4f7e-9d3a-56495349304e` | |
 | RX, phone to glasses | `7a1e0002-5b0c-4f7e-9d3a-56495349304e` | write, encrypted |
-| TX, glasses to phone | `7a1e0003-5b0c-4f7e-9d3a-56495349304e` | notify, encrypted |
+| TX, glasses to phone | `7a1e0003-5b0c-4f7e-9d3a-56495349304e` | notify |
 
 - The phone requests an MTU of 247. Everything also works at the default MTU of 23, only slower.
 - Pairing uses LE Secure Connections with a six-digit code shown on the glasses. The bond is stored, so this happens once.
+- The glasses only send after a paired phone has written HELLO, so an unpaired one never learns anything.
 - The phone writes with response. That gives ordering, delivery and flow control without extra protocol.
 
 ## Frames

@@ -60,7 +60,7 @@ class Controller(
     /** The last thing that went wrong, until the user has seen it. */
     val problem = MutableStateFlow<String?>(null)
 
-    val captions = Captions(engine, settings, audio, ::send)
+    val captions = Captions(engine, settings, audio, ::send, ::report)
     val assistant = Assistant(engine, settings, audio, ::send, ::startTimer, log)
 
     private var onGlasses = Mode.Clock
@@ -171,11 +171,15 @@ class Controller(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                log(e)
-                problem.value = e.message ?: e.javaClass.simpleName
+                report(e)
             }
             finishWork()
         }
+    }
+
+    private fun report(e: Exception) {
+        log(e)
+        problem.value = e.message ?: e.javaClass.simpleName
     }
 
     private suspend fun resync() {

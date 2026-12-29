@@ -17,11 +17,16 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "2.0.0-dev"
-        // arm64 for phones, x86_64 for the emulator. The AI models only run on arm64.
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        ndk { abiFilters += "arm64-v8a" }
     }
     externalNativeBuild {
         ndkBuild { path = file("src/main/cpp/Android.mk") }
+    }
+    buildTypes {
+        debug {
+            // For the emulator. The AI models only run on arm64.
+            ndk { abiFilters += "x86_64" }
+        }
     }
     buildFeatures {
         compose = true

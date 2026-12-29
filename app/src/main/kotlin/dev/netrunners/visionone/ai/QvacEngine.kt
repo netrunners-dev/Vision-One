@@ -75,9 +75,8 @@ class QvacEngine(private val context: Context) : AiEngine {
         }
         return try {
             val id = load(Purpose.Translation, model to "Bergamot", model.name, config)
-            connected().translation
-                .run(modelId = id, text = text, modelType = model.engine, from = from.code, to = to.code, stream = false)
-                .text().trim()
+            // The direction is part of the loaded model. Passing it here again is an error.
+            connected().translation.run(modelId = id, text = text, modelType = model.engine, stream = false).text().trim()
         } catch (e: Exception) {
             throw recover(e)
         }

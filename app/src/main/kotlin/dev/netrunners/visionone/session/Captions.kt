@@ -7,6 +7,7 @@ import dev.netrunners.visionone.ai.Language
 import dev.netrunners.visionone.ai.toCyrillic
 import dev.netrunners.visionone.ai.toLatin
 import dev.netrunners.visionone.protocol.PhoneMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +25,7 @@ class Captions(
     private val settings: SettingsStore,
     private val audio: () -> Flow<ByteArray>,
     private val send: (PhoneMessage) -> Unit,
+    private val report: (Exception) -> Unit,
 ) {
     private val _lines = MutableStateFlow<List<CaptionLine>>(emptyList())
     val lines: StateFlow<List<CaptionLine>> = _lines.asStateFlow()
@@ -40,8 +42,14 @@ class Captions(
         val finished = Channel<CaptionLine>(Channel.UNLIMITED)
         val translator = launch {
             for (line in finished) {
-                val translated = engine.translate(line.text, spoken, target)
-                if (translated.isNotBlank()) show(line.copy(translation = script(translated, target)))
+                try {
+                    val translated = engine.translate(line.text, spoken, target)
+                    if (translated.isNotBlank()) show(line.copy(translation = script(translated, target)))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    report(e) // the captions go on without it
+                }
             }
         }
         var id = newId()
