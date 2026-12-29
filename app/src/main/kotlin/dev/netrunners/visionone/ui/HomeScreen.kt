@@ -137,7 +137,9 @@ private fun ModeBar(current: Mode, onSelect: (Mode) -> Unit) = Row(
         val back by animateColorAsState(
             if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer, label = "back",
         )
-        val front = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+        val front by animateColorAsState(
+            if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, label = "front",
+        )
         Column(
             Modifier
                 .weight(1f)

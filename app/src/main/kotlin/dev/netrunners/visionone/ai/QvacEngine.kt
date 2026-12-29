@@ -7,7 +7,9 @@ import io.tether.qvac.sdk.QvacCompletionOptions
 import io.tether.qvac.sdk.QvacGenerationOptions
 import io.tether.qvac.sdk.QvacMessage
 import io.tether.qvac.sdk.QvacProgressEvent
+import io.tether.qvac.sdk.QvacWorkerStartException
 import io.tether.qvac.sdk.barekit.AndroidServiceTransport
+import io.tether.qvac.sdk.barekit.QvacWorkerRemoteException
 import io.tether.qvac.sdk.completion
 import io.tether.qvac.sdk.generated.ModelConstant
 import io.tether.qvac.sdk.generated.Models
@@ -19,6 +21,7 @@ import io.tether.qvac.sdk.translation
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
@@ -49,7 +52,7 @@ class QvacEngine(private val context: Context) : AiEngine {
     private enum class Purpose { Speech, Assistant, Translation }
     private data class Loaded(val key: String, val id: String)
 
-    override fun transcribe(audio: Flow<ByteArray>, language: Language, model: String?): Flow<Heard> = flow {
+    override fun transcribe(audio: Flow<ByteArray>, language: Language, model: String?): Flow<Heard> = flow<Heard> {
         val source = choose(speech, model)
         val id = load(Purpose.Speech, source, "${source.first.name}:${language.code}", whisper(language))
         val request = TranscribeStreamRequest(modelId = id, emitVadEvents = true, endOfTurnSilenceMs = 1200)
@@ -59,7 +62,7 @@ class QvacEngine(private val context: Context) : AiEngine {
             if (!text.isNullOrEmpty()) emit(Heard.Final(text))
             if (event.endOfTurn != null) emit(Heard.EndOfTurn)
         }
-    }
+    }.catch { throw recover(it) }
 
     override suspend fun translate(text: String, from: Language, to: Language): String {
         val model = if (from == Language.English) Models.BERGAMOT_EN_SR else Models.BERGAMOT_SR_EN
@@ -70,10 +73,14 @@ class QvacEngine(private val context: Context) : AiEngine {
             put("beamSize", 1)
             put("normalize", 1)
         }
-        val id = load(Purpose.Translation, model to "Bergamot", model.name, config)
-        return connected().translation
-            .run(modelId = id, text = text, modelType = model.engine, from = from.code, to = to.code, stream = false)
-            .text().trim()
+        return try {
+            val id = load(Purpose.Translation, model to "Bergamot", model.name, config)
+            connected().translation
+                .run(modelId = id, text = text, modelType = model.engine, from = from.code, to = to.code, stream = false)
+                .text().trim()
+        } catch (e: Exception) {
+            throw recover(e)
+        }
     }
 
     override fun answer(turns: List<Turn>, model: String?): Flow<String> = flow {
@@ -90,13 +97,26 @@ class QvacEngine(private val context: Context) : AiEngine {
         )
         emitAll(run.tokens.onCompletion { if (it != null) withContext(NonCancellable) { run.cancel() } })
         run.final.await()
-    }
+    }.catch { throw recover(it) }
 
     override suspend fun release() = mutex.withLock {
         loaded.values.forEach { runCatching { client?.models?.unload(it.id, clearStorage = false) } }
         loaded.clear()
         client?.close()
         client = null
+    }
+
+    /** A worker that died or did not start stays unusable, so the next request gets a new one. */
+    private suspend fun recover(error: Throwable): Throwable {
+        if (error !is QvacWorkerRemoteException && error !is QvacWorkerStartException) return error
+        withContext(NonCancellable) {
+            mutex.withLock {
+                loaded.clear()
+                runCatching { client?.close() }
+                client = null
+            }
+        }
+        return EngineException("QVAC stopped. Try again.", error)
     }
 
     private suspend fun connected(): QvacClient = mutex.withLock { open() }

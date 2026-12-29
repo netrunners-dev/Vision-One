@@ -53,7 +53,7 @@ The length of a message is known from its last frame. Receivers ignore unknown t
 | `0x01` | HELLO | `u8` protocol version |
 | `0x02` | TIME | `u32` Unix time in UTC seconds, `i16` offset from UTC in minutes, `u8` 1 for a 24-hour clock |
 | `0x03` | MODE | `u8` mode |
-| `0x04` | DISPLAY | `u8` brightness 0 to 100, `u8` screen-off delay in seconds (0 = never), `u8` flags: bit 0 = mirror, bit 1 = rotate 180° |
+| `0x04` | DISPLAY | `u8` brightness 0 to 100, `u8` screen-off delay in seconds (0 = never), `u8` flags: bit 0 = mirror, bit 1 = rotate 180°, bit 2 = texts in Serbian |
 | `0x10` | CAPTION | `u16` line id, `u8` flags: bit 0 = final, bit 1 = translated; `text` |
 | `0x11` | ASSISTANT | `u8` state; `text` |
 | `0x12` | NOTIFICATION | `u8` seconds to show, `str8` app, `str8` title, `text` body |

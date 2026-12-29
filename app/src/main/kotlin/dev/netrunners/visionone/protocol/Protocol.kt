@@ -25,7 +25,8 @@ sealed interface PhoneMessage {
     data object Hello : PhoneMessage
     data class Time(val unixSeconds: Long, val offsetMinutes: Int, val is24Hour: Boolean) : PhoneMessage
     data class SetMode(val mode: Mode) : PhoneMessage
-    data class Display(val brightness: Int, val screenOffSeconds: Int, val mirror: Boolean, val rotated: Boolean) : PhoneMessage
+    data class Display(val brightness: Int, val screenOffSeconds: Int, val mirror: Boolean, val rotated: Boolean, val serbian: Boolean = false) :
+        PhoneMessage
     data class Caption(val line: Int, val text: String, val final: Boolean, val translated: Boolean) : PhoneMessage
     data class Assistant(val state: AssistantState, val text: String = "") : PhoneMessage
     data class Notification(val seconds: Int, val app: String, val title: String, val body: String) : PhoneMessage
@@ -36,7 +37,7 @@ sealed interface PhoneMessage {
         Hello -> Body(0x01).u8(Protocol.VERSION)
         is Time -> Body(0x02).u32(unixSeconds).u16(offsetMinutes).u8(if (is24Hour) 1 else 0)
         is SetMode -> Body(0x03).u8(mode.ordinal)
-        is Display -> Body(0x04).u8(brightness.coerceIn(0, 100)).u8(screenOffSeconds.coerceIn(0, 255)).u8(flags(mirror, rotated))
+        is Display -> Body(0x04).u8(brightness.coerceIn(0, 100)).u8(screenOffSeconds.coerceIn(0, 255)).u8(flags(mirror, rotated) or if (serbian) 4 else 0)
         is Caption -> Body(0x10).u16(line).u8(flags(final, translated)).text(text)
         is Assistant -> Body(0x11).u8(state.ordinal).text(text)
         is Notification -> Body(0x12).u8(seconds.coerceIn(0, 255)).str8(app).str8(title).text(body)

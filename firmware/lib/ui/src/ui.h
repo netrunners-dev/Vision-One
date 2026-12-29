@@ -62,6 +62,7 @@ class Ui {
   void drawMusic(Canvas& c, uint32_t now);
   void drawNotification(Canvas& c, uint32_t now);
   void drawTimerBadge(Canvas& c, uint32_t now);
+  std::u32string dateText(uint32_t days, bool weekday) const;
   uint32_t unixNow(uint32_t now) const { return timeBase_ + (now - timeAt_) / 1000; }
 
   bool dirty_ = true;
@@ -79,7 +80,7 @@ class Ui {
   int32_t utcOffset_ = 0;
 
   uint8_t brightness_ = 100, screenOff_ = 0;
-  bool mirror_ = false, rotated_ = false;
+  bool mirror_ = false, rotated_ = false, serbian_ = false;
 
   std::deque<Line> captions_;
   float captionTop_ = 0;

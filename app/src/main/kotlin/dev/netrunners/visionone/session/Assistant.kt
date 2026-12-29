@@ -31,9 +31,14 @@ class Assistant(
     private val audio: () -> Flow<ByteArray>,
     private val send: (PhoneMessage) -> Unit,
     private val startTimer: (TimerRequest) -> Unit,
+    private val log: (Throwable) -> Unit,
 ) {
     private val _chat = MutableStateFlow(Chat())
     val chat: StateFlow<Chat> = _chat.asStateFlow()
+
+    /** True when the glasses have an answer or an error to show. */
+    val hasAnswer get() = _chat.value.let { it.phase == Phase.Failed || it.turns.lastOrNull()?.fromUser == false && !cancelled }
+    private var cancelled = false
 
     /** Listens for one question and answers it. The question ends with a pause. */
     suspend fun listen(language: Language) = guarded {
@@ -49,14 +54,15 @@ class Assistant(
                 }
         }
         val question = heard.trim().toString()
-        if (question.isEmpty()) enter(Phase.Idle) else answer(question)
+        if (question.isNotEmpty()) return@guarded answer(question)
+        cancelled = true
+        enter(Phase.Idle)
     }
 
     suspend fun ask(question: String) = guarded { answer(question.trim()) }
 
     fun clear() {
         _chat.value = Chat()
-        send(PhoneMessage.Assistant(AssistantState.Listening))
     }
 
     private suspend fun answer(question: String) {
@@ -101,9 +107,11 @@ class Assistant(
     }
 
     private suspend fun guarded(block: suspend () -> Unit) {
+        cancelled = false
         try {
             block()
         } catch (e: CancellationException) {
+            cancelled = true
             _chat.update { it.copy(phase = Phase.Idle, heard = "") }
             throw e
         } catch (e: EngineException) {
@@ -114,6 +122,7 @@ class Assistant(
     }
 
     private fun fail(e: Exception) {
+        log(e)
         _chat.update { it.copy(phase = Phase.Failed, heard = e.message.orEmpty()) }
         send(PhoneMessage.Assistant(AssistantState.Error, e.message.orEmpty()))
     }

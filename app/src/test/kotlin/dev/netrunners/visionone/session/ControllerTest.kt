@@ -78,7 +78,7 @@ class ControllerTest {
     private fun test(block: suspend TestScope.(Controller) -> Unit) = runTest {
         val store = PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "s.preferences_pb") }
         val settings = SettingsStore(store, backgroundScope)
-        val controller = Controller(backgroundScope, glasses, engine, settings, { emptyFlow() }, {}, { time }, testScheduler.timeSource)
+        val controller = Controller(backgroundScope, glasses, engine, settings, { emptyFlow() }, {}, { time }, { true }, testScheduler.timeSource)
         glasses.state.value = connected
         settle()
         glasses.sent.clear()
@@ -105,7 +105,8 @@ class ControllerTest {
         assertTrue(time in glasses.sent)
         assertTrue(PhoneMessage.SetMode(Mode.Music) in glasses.sent)
         assertTrue(PhoneMessage.Timer(240, "Čaj") in glasses.sent)
-        assertTrue(glasses.sent.any { it is PhoneMessage.Display } && glasses.sent.any { it is PhoneMessage.Music })
+        assertTrue(PhoneMessage.Display(80, 0, mirror = false, rotated = false, serbian = true) in glasses.sent)
+        assertTrue(glasses.sent.any { it is PhoneMessage.Music })
     }
 
     @Test
@@ -168,14 +169,37 @@ class ControllerTest {
     }
 
     @Test
+    fun glassesOnlyChangeWhenThereIsSomethingToShow() = test { controller ->
+        controller.show(Mode.Captions)
+        controller.show(Mode.Assistant)
+        settle()
+        assertEquals(emptyList<PhoneMessage>(), glasses.sent)
+        // Nobody said anything, so the clock comes back.
+        engine.heard = flowOf(Heard.EndOfTurn)
+        controller.listenForQuestion()
+        settle()
+        assertEquals(PhoneMessage.SetMode(Mode.Assistant), glasses.sent.first())
+        assertEquals(PhoneMessage.SetMode(Mode.Clock), glasses.sent.last())
+        // An answer stays until the chat is cleared.
+        engine.answer = flowOf("Da.")
+        controller.ask("Radi li?")
+        settle()
+        assertEquals(PhoneMessage.Assistant(AssistantState.Done), glasses.sent.last())
+        controller.newChat()
+        assertEquals(PhoneMessage.SetMode(Mode.Clock), glasses.sent.last())
+    }
+
+    @Test
     fun leavingAModeStopsTheMicrophoneAndLaterFreesTheModels() = test { controller ->
         engine.heard = flow { awaitCancellation() }
         controller.startCaptions()
         settle()
         assertTrue(controller.listening.value)
+        assertEquals(PhoneMessage.SetMode(Mode.Captions), glasses.sent.last())
         controller.show(Mode.Clock)
         settle()
         assertFalse(controller.listening.value)
+        assertEquals(PhoneMessage.SetMode(Mode.Clock), glasses.sent.last())
         assertEquals(0, engine.releases)
         advanceTimeBy(121_000)
         assertEquals(1, engine.releases)

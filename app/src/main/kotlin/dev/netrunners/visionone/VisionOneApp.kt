@@ -3,6 +3,7 @@ package dev.netrunners.visionone
 import android.app.Activity
 import android.app.Application
 import android.text.format.DateFormat
+import android.util.Log
 import dev.netrunners.visionone.glasses.LinkState
 import dev.netrunners.visionone.glasses.Preview
 import dev.netrunners.visionone.phone.MusicRelay
@@ -31,6 +32,8 @@ class Graph(app: Application) {
             val now = System.currentTimeMillis()
             PhoneMessage.Time(now / 1000, TimeZone.getDefault().getOffset(now) / 60_000, DateFormat.is24HourFormat(app))
         },
+        serbian = { app.resources.configuration.locales[0].language == "sr" },
+        log = { Log.w("VisionOne", it) },
     )
     val music = MusicRelay(app, controller)
 

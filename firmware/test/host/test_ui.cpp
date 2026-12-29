@@ -32,6 +32,8 @@ static Bytes music(bool playing, const char* artist, const char* title) {
 
 constexpr uint32_t kUtc = 1798575420;  // 2026-12-29 20:17:00 UTC
 
+static Bytes serbian() { return Writer(Type::Display).u8(80).u8(0).u8(4).bytes(); }
+
 static Ui connected() {
   Ui ui;
   ui.setConnected(true, 0);
@@ -142,6 +144,16 @@ static void behaviour() {
   timer.render(a, 68000);
   CHECK(!timer.screenOn(74000));
 
+  // Text never runs into the badge of a running timer.
+  Ui both = connected();
+  both.onMessage(Writer(Type::Timer).u32(300).text("").bytes(), 0);
+  both.onMessage(mode(Mode::Assistant), 0);
+  both.onMessage(assistant(AssistantState::Append, words), 0);
+  for (uint32_t t = 0; t < 9000; t += 33) {
+    both.render(a, t);
+    for (int y = 0; t > 400 && y < 17; ++y) CHECK(a.pixel(10, y) == 0 && a.pixel(60, y) == 0);
+  }
+
   // Losing the phone goes back to the clock and forgets what was on screen.
   ui.setConnected(false, 7000);
   play(ui, a, 7000, 7500);
@@ -187,40 +199,42 @@ struct Recorder {
 static void stills(const std::string& path) {
   Recorder r{std::ofstream(path + "/stills.raw", std::ios::binary), {}, 0};
   Ui ui;
+  ui.onMessage(serbian(), 0);
   ui.setPasskey(428193, 0);
   r.still(ui);
-  r.still(connected());
-  ui = connected();
+  ui = connected(), ui.onMessage(serbian(), 0);
+  r.still(ui);
+  ui = connected(), ui.onMessage(serbian(), 0);
   ui.onMessage(Writer(Type::Timer).u32(300).text("Čaj").bytes(), 0);
   r.still(ui, 94000);
-  ui = connected();
+  ui = connected(), ui.onMessage(serbian(), 0);
   ui.onMessage(mode(Mode::Captions), 0);
   r.still(ui, 1300);
   ui.onMessage(caption(1, 1, "Žao mi je što kasnim, đak je čekao ispred škole."), 0);
   ui.onMessage(caption(2, 0, "Hoćemo li da krenemo"), 0);
   r.still(ui, 2000);
-  ui = connected();
+  ui = connected(), ui.onMessage(serbian(), 0);
   ui.onMessage(mode(Mode::Captions), 0);
   ui.onMessage(caption(1, 1, "Nice to meet you."), 0);
   ui.onMessage(caption(2, 3, "Драго ми је што смо се упознали."), 0);
   r.still(ui);
-  ui = connected();
+  ui = connected(), ui.onMessage(serbian(), 0);
   ui.onMessage(mode(Mode::Assistant), 0);
   ui.onMessage(assistant(AssistantState::Thinking), 0);
   r.still(ui, 850);
   ui.onMessage(assistant(AssistantState::Append, "Beograd ima oko 1,7 miliona stanovnika i leži na ušću Save u Dunav. To je glavni i najveći grad Srbije."), 0);
   r.still(ui, 4200);
-  ui = connected();
+  ui = connected(), ui.onMessage(serbian(), 0);
   ui.onMessage(notification("Viber", "Ana", "Stižem za 5 minuta 🙂 Čekaj me ispred ulaza, nosim kafu."), 0);
   r.still(ui, 1500);
-  ui = connected();
+  ui = connected(), ui.onMessage(serbian(), 0);
   ui.onMessage(mode(Mode::Music), 0);
   ui.onMessage(music(true, "The Weeknd", "Blinding Lights"), 0);
   r.still(ui, 700);
-  ui = connected();
+  ui = connected(), ui.onMessage(serbian(), 0);
   ui.onMessage(Writer(Type::Timer).u32(1).text("Čaj je gotov").bytes(), 0);
   r.still(ui, 1500);
-  ui = connected();
+  ui = connected(), ui.onMessage(serbian(), 0);
   ui.setBattery(12);
   ui.setConnected(false, 0);
   r.still(ui);
@@ -229,6 +243,7 @@ static void stills(const std::string& path) {
 static void movie(const std::string& path) {
   Recorder r{std::ofstream(path + "/movie.raw", std::ios::binary), {}, 0};
   Ui ui = connected();
+  ui.onMessage(serbian(), 0);
   r.run(ui, 1500);
   ui.onMessage(notification("Viber", "Ana", "Stižem za 5 minuta 🙂 Čekaj me ispred ulaza, nosim kafu."), r.now);
   r.run(ui, 6500);
@@ -236,11 +251,11 @@ static void movie(const std::string& path) {
   r.run(ui, 1500);
   const char* spoken[] = {"Nice", "Nice to meet", "Nice to meet you."};
   for (int i = 0; i < 3; ++i) ui.onMessage(caption(1, i == 2, spoken[i]), r.now), r.run(ui, 400);
-  ui.onMessage(caption(2, 3, "Drago mi je što smo se upoznali."), r.now);
+  ui.onMessage(caption(1, 3, "Drago mi je što smo se upoznali."), r.now);
   r.run(ui, 1500);
   const char* more[] = {"Shall we", "Shall we get some", "Shall we get some coffee?"};
   for (int i = 0; i < 3; ++i) ui.onMessage(caption(3, i == 2, more[i]), r.now), r.run(ui, 400);
-  ui.onMessage(caption(4, 3, "Hoćemo li na kafu?"), r.now);
+  ui.onMessage(caption(3, 3, "Hoćemo li na kafu?"), r.now);
   r.run(ui, 2000);
   ui.onMessage(mode(Mode::Assistant), r.now);
   ui.onMessage(assistant(AssistantState::Thinking), r.now);

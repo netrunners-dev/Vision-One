@@ -40,6 +40,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -66,7 +67,11 @@ fun GlassesPreview(preview: Preview, modifier: Modifier = Modifier) {
             .semantics { contentDescription = description },
     ) {
         frame // redraws when it changes
-        drawImage(bitmap.asImageBitmap(), dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Low)
+        // Whole steps keep every pixel of the screen the same size.
+        val scale = (size.width / Preview.WIDTH).toInt().coerceAtLeast(1)
+        val shown = IntSize(Preview.WIDTH * scale, Preview.HEIGHT * scale)
+        val offset = IntOffset((size.width.toInt() - shown.width) / 2, (size.height.toInt() - shown.height) / 2)
+        drawImage(bitmap.asImageBitmap(), dstOffset = offset, dstSize = shown, filterQuality = FilterQuality.None)
     }
 }
 

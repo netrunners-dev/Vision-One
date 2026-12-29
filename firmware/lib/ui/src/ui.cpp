@@ -9,7 +9,7 @@ namespace vo {
 namespace {
 
 // Black is see-through on the glasses, so everything is light on black and nothing is boxed in.
-constexpr uint16_t kBlack = 0, kWhite = rgb(255, 255, 255), kSoft = rgb(210, 210, 210), kGrey = rgb(146, 146, 146), kDim = rgb(60, 60, 60);
+constexpr uint16_t kWhite = rgb(255, 255, 255), kSoft = rgb(210, 210, 210), kGrey = rgb(146, 146, 146), kDim = rgb(60, 60, 60);
 constexpr uint16_t kRed = rgb(239, 63, 64);
 
 constexpr uint32_t kFrameMs = 33;          // while something moves
@@ -21,6 +21,7 @@ constexpr size_t kMaxCaptionLines = 8;
 constexpr size_t kMaxAnswer = 4096;
 constexpr int kAnswerWidth = kWidth - 6;   // leaves room for the scroll mark
 constexpr int kNoteTop = 23, kNoteBottom = 72;
+constexpr int kBadgeHeight = 18;           // text starts below a running timer
 
 bool reached(uint32_t now, uint32_t when) { return static_cast<int32_t>(now - when) >= 0; }
 
@@ -32,18 +33,6 @@ std::u32string clockText(uint32_t seconds) {
     std::snprintf(out, sizeof out, "%u:%02u:%02u", unsigned(seconds / 3600), unsigned(seconds / 60 % 60), unsigned(seconds % 60));
   else
     std::snprintf(out, sizeof out, "%u:%02u", unsigned(seconds / 60), unsigned(seconds % 60));
-  return ascii(out);
-}
-
-// "Tue 29 Dec", or "29 Dec" without the weekday, for a day count since 1970-01-01.
-std::u32string dateText(uint32_t days, bool weekday) {
-  static const char* kDays[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-  static const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-  const uint32_t z = days + 719468, doe = z % 146097;
-  const uint32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-  const uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
-  char out[16];
-  std::snprintf(out, sizeof out, "%s%s%u %s", weekday ? kDays[(days + 3) % 7] : "", weekday ? " " : "", unsigned(doy - (153 * mp + 2) / 5 + 1), kMonths[mp < 10 ? mp + 2 : mp - 10]);
   return ascii(out);
 }
 
@@ -61,6 +50,21 @@ float pulse(uint32_t now, uint32_t period, uint32_t delay = 0) {
 }
 
 }  // namespace
+
+// "Tue 29 Dec", or "29 Dec" without the weekday, for a day count since 1970-01-01.
+std::u32string Ui::dateText(uint32_t days, bool weekday) const {
+  static const char32_t* kDays[2][7] = {{U"Mon", U"Tue", U"Wed", U"Thu", U"Fri", U"Sat", U"Sun"},
+                                        {U"Pon", U"Uto", U"Sre", U"Čet", U"Pet", U"Sub", U"Ned"}};
+  static const char32_t* kMonths[2][12] = {
+      {U"Jan", U"Feb", U"Mar", U"Apr", U"May", U"Jun", U"Jul", U"Aug", U"Sep", U"Oct", U"Nov", U"Dec"},
+      {U"jan", U"feb", U"mar", U"apr", U"maj", U"jun", U"jul", U"avg", U"sep", U"okt", U"nov", U"dec"}};
+  const uint32_t z = days + 719468, doe = z % 146097;
+  const uint32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+  char day[8];
+  std::snprintf(day, sizeof day, serbian_ ? "%u. " : "%u ", unsigned(doy - (153 * mp + 2) / 5 + 1));
+  return (weekday ? std::u32string(kDays[serbian_][(days + 3) % 7]) + U" " : U"") + ascii(day) + kMonths[serbian_][mp < 10 ? mp + 2 : mp - 10];
+}
 
 std::u32string displayText(const std::string& utf8) {
   std::u32string out;
@@ -174,7 +178,7 @@ void Ui::onMessage(const std::vector<uint8_t>& message, uint32_t now) {
       const uint8_t brightness = r.u8(), off = r.u8(), flags = r.u8();
       if (!r.ok()) return;
       brightness_ = std::min<uint8_t>(brightness, 100), screenOff_ = off;
-      mirror_ = flags & 1, rotated_ = flags & 2;
+      mirror_ = flags & 1, rotated_ = flags & 2, serbian_ = flags & 4;
       return touch(now);
     }
     case Type::Caption: {
@@ -303,7 +307,7 @@ bool Ui::render(Canvas& c, uint32_t now) {
     case View::Captions: drawCaptions(c, now); break;
     case View::Listening: drawListening(c, now); break;
     case View::Thinking: drawThinking(c, now); break;
-    case View::Answer: drawScroller(c, answerView_, kText, 0, kHeight, assistant_ == AssistantState::Error ? kRed : kWhite, now); break;
+    case View::Answer: drawScroller(c, answerView_, kText, timing_ ? kBadgeHeight : 0, kHeight, assistant_ == AssistantState::Error ? kRed : kWhite, now); break;
     case View::Music: drawMusic(c, now); break;
     case View::None: break;
   }
@@ -330,7 +334,7 @@ void Ui::drawScroller(Canvas& c, Scroller& s, const Font& f, int top, int bottom
 void Ui::drawPasskey(Canvas& c) {
   char code[8];
   std::snprintf(code, sizeof code, "%06u", unsigned(passkey_ % 1000000));
-  c.centered(kSmall, 4, U"Enter this code on the phone", kGrey);
+  c.centered(kSmall, 4, serbian_ ? U"Unesi ovaj kod u telefon" : U"Enter this code on the phone", kGrey);
   c.centered(kDigits, 22, ascii(code), kRed);
 }
 
@@ -338,7 +342,7 @@ void Ui::drawTimerDone(Canvas& c, uint32_t now) {
   const float wave = static_cast<float>((now - timerEnd_) % 1200) / 1200;
   c.circle(80, 25, 6, kRed);
   c.arc(80, 25, 9 + 14 * wave, 2, 0, 1, kRed, static_cast<uint8_t>(230 * (1 - wave)));
-  c.centered(kText, 54, fit(timerLabel_.empty() ? U"Time's up" : timerLabel_, kText, kWidth), kWhite);
+  c.centered(kText, 54, fit(!timerLabel_.empty() ? timerLabel_ : serbian_ ? U"Vreme je isteklo" : U"Time's up", kText, kWidth), kWhite);
   redrawIn(now, kFrameMs);
 }
 
@@ -358,7 +362,7 @@ void Ui::drawClock(Canvas& c, uint32_t now) {
   }
   if (!connected_) {
     c.circle(6, kRow + 8.5f, 2.5f, kRed);
-    c.text(kSmall, 13, kRow, U"No phone", kGrey);
+    c.text(kSmall, 13, kRow, serbian_ ? U"Nema telefona" : U"No phone", kGrey);
   }
   if (battery_ >= 0) {
     const int level = std::min(battery_, 100);
@@ -376,7 +380,8 @@ void Ui::drawClock(Canvas& c, uint32_t now) {
 void Ui::drawCaptions(Canvas& c, uint32_t now) {
   int total = 0;
   for (const Line& l : captions_) total += static_cast<int>(l.rows.size()) * kText.line;
-  const float target = std::max(0, total - kHeight);
+  const int top = timing_ ? kBadgeHeight : 0, view = kHeight - top;
+  const float target = std::max(0, total - view);
   const float gap = target - captionTop_;
   if (std::fabs(gap) < 0.6f) {
     captionTop_ = target;
@@ -385,8 +390,8 @@ void Ui::drawCaptions(Canvas& c, uint32_t now) {
     captionTop_ += gap * std::min(1.0f, static_cast<float>(elapsed_) / 90);
     redrawIn(now, kFrameMs);
   }
-  int y = -static_cast<int>(captionTop_ + 0.5f);
-  c.clip(0, 0, kWidth, kHeight, 0, std::min<int>(captionTop_, 14));
+  int y = top - static_cast<int>(captionTop_ + 0.5f);
+  c.clip(0, top, kWidth, view, 0, std::min<int>(captionTop_, 14));
   for (const Line& l : captions_)
     for (const auto& row : l.rows) {
       c.text(kText, 0, y, row, l.translated ? kRed : l.final ? kWhite : kGrey);
@@ -401,7 +406,7 @@ void Ui::drawListening(Canvas& c, uint32_t now) {
     const float h = 6 + (i == 2 ? 26 : i % 2 ? 20 : 12) * pulse(now, kPeriods[i], i * 130);
     c.capsule(58 + i * 10, 30 - h / 2, 4, h, kRed);
   }
-  c.centered(kSmall, 58, U"Listening", kGrey);
+  c.centered(kSmall, 58, serbian_ ? U"Slušam" : U"Listening", kGrey);
   redrawIn(now, kFrameMs);
 }
 
@@ -414,7 +419,7 @@ void Ui::drawThinking(Canvas& c, uint32_t now) {
 }
 
 void Ui::drawMusic(Canvas& c, uint32_t now) {
-  if (title_.empty()) return c.centered(kText, 30, U"Nothing playing", kGrey);
+  if (title_.empty()) return c.centered(kText, 30, serbian_ ? U"Ništa ne svira" : U"Nothing playing", kGrey);
   const int width = kText.width(title_);
   if (width <= kWidth) {
     c.centered(kText, 8, title_, kWhite);
@@ -446,7 +451,7 @@ void Ui::drawMusic(Canvas& c, uint32_t now) {
   const std::u32string total = clockText(duration_);
   c.text(kSmall, 2, 62, clockText(at), kGrey);
   c.text(kSmall, kWidth - 2 - kSmall.width(total), 62, total, kGrey);
-  if (!playing_) c.centered(kSmall, 62, U"Paused", kGrey);
+  if (!playing_ && !timing_) c.centered(kSmall, 62, serbian_ ? U"Pauza" : U"Paused", kGrey);
 }
 
 void Ui::drawNotification(Canvas& c, uint32_t now) {
@@ -466,9 +471,8 @@ void Ui::drawTimerBadge(Canvas& c, uint32_t now) {
   const uint32_t left = timerEnd_ - now;
   const std::u32string text = clockText((left + 999) / 1000);
   const int width = kSmall.width(text) + 13;
-  const bool clock = shown_ == View::Clock;
-  const int x = clock ? 60 : kWidth - width - 1, y = clock ? 62 : 0;
-  if (!clock) c.rect(x - 4, y, width + 5, kSmall.line, kBlack);
+  const bool below = shown_ == View::Clock || shown_ == View::Music;
+  const int x = below ? 60 : kWidth - width - 1, y = below ? 62 : 0;
   c.arc(x + 5, y + 8.5f, 5, 2, 0, 1, kDim);
   c.arc(x + 5, y + 8.5f, 5, 2, 0, static_cast<float>(left) / (timerEnd_ - timerStart_), kRed);
   c.text(kSmall, x + 13, y, text, kWhite);

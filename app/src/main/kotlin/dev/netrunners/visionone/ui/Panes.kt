@@ -238,7 +238,7 @@ fun AssistantPane(graph: Graph) {
                 }, { Text(language.title()) })
             }
             Box(Modifier.weight(1f), Alignment.CenterEnd) {
-                if (chat.turns.isNotEmpty() && !busy) TextButton(controller.assistant::clear) { Text(stringResource(R.string.new_chat), maxLines = 1) }
+                if (chat.turns.isNotEmpty() && !busy) TextButton(controller::newChat) { Text(stringResource(R.string.new_chat), maxLines = 1) }
             }
         }
         val state = rememberLazyListState()

@@ -1,6 +1,9 @@
 package dev.netrunners.visionone
 
 import android.content.Context
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import dev.netrunners.visionone.ai.AiEngine
 import dev.netrunners.visionone.ai.EngineActivity
@@ -15,6 +18,7 @@ import dev.netrunners.visionone.glasses.Glasses
 import dev.netrunners.visionone.glasses.LinkState
 import dev.netrunners.visionone.protocol.GlassesMessage
 import dev.netrunners.visionone.protocol.PhoneMessage
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -27,10 +31,49 @@ import kotlinx.coroutines.launch
 private val emulator = "arm64-v8a" !in Build.SUPPORTED_ABIS || Build.HARDWARE in setOf("ranchu", "goldfish")
 
 fun createGlasses(context: Context, scope: CoroutineScope, settings: SettingsStore): Glasses =
-    if (emulator) DemoGlasses(scope) else BleGlasses(context, scope, settings)
+    if (emulator) DemoGlasses(scope).also { playDemoMusic(context) } else BleGlasses(context, scope, settings)
 
-fun createEngine(context: Context): AiEngine = if (emulator) DemoEngine() else QvacEngine(context)
-fun createMicrophone(): Flow<ByteArray> = if (emulator) emptyFlow() else microphone()
+fun createEngine(context: Context): AiEngine {
+    recording = File(context.filesDir, "speech.wav").takeIf { emulator && it.exists() }
+    return if (emulator && recording == null) DemoEngine() else QvacEngine(context)
+}
+
+fun createMicrophone(): Flow<ByteArray> = recording?.let(::play) ?: if (emulator) emptyFlow() else microphone()
+
+/**
+ * With this file in the app's folder, the emulator runs the real models on it instead of the stand-ins.
+ * It has to be 16 kHz mono 16-bit, and the app installed with `adb install --abi arm64-v8a`.
+ */
+private var recording: File? = null
+
+private fun play(file: File): Flow<ByteArray> = flow {
+    val piece = 3200
+    val sound = file.readBytes().drop(44).chunked(piece) { it.toByteArray() }
+    for (part in sound) {
+        emit(part)
+        delay(100)
+    }
+    while (true) {
+        emit(ByteArray(piece))
+        delay(100)
+    }
+}
+
+private var demoMusic: MediaSession? = null
+
+/** A media session like the one of a real player, for the music screen. */
+private fun playDemoMusic(context: Context) = MediaSession(context, "demo").run {
+    demoMusic = this // a session without a reference is closed
+    setMetadata(
+        MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, "Blinding Lights")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "The Weeknd")
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, 200_000)
+            .build(),
+    )
+    setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 83_000, 1f).build())
+    isActive = true
+}
 
 private class DemoGlasses(private val scope: CoroutineScope) : Glasses {
     override val state = MutableStateFlow<LinkState>(LinkState.Off)

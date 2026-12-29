@@ -38,8 +38,12 @@ class Controller(
     audio: () -> Flow<ByteArray>,
     private val preview: (ByteArray) -> Unit,
     private val time: () -> PhoneMessage.Time,
+    /** The language of the texts on the glasses follows the app. */
+    private val serbian: () -> Boolean = { false },
     private val clock: TimeSource = TimeSource.Monotonic,
+    private val log: (Throwable) -> Unit = {},
 ) {
+    /** The mode that is open in the app. The glasses only follow once it has something to show. */
     private val _mode = MutableStateFlow(Mode.Clock)
     val mode: StateFlow<Mode> = _mode.asStateFlow()
 
@@ -57,8 +61,9 @@ class Controller(
     val problem = MutableStateFlow<String?>(null)
 
     val captions = Captions(engine, settings, audio, ::send)
-    val assistant = Assistant(engine, settings, audio, ::send, ::startTimer)
+    val assistant = Assistant(engine, settings, audio, ::send, ::startTimer, log)
 
+    private var onGlasses = Mode.Clock
     private var work: Job? = null
     private var timerJob: Job? = null
     private var idle: Job? = null
@@ -68,7 +73,7 @@ class Controller(
             glasses.state.map { it is LinkState.Connected }.distinctUntilChanged().collect { if (it) resync() }
         }
         scope.launch {
-            settings.settings.map { it.display() }.distinctUntilChanged().collect(glasses::send)
+            settings.settings.map { it.display() }.distinctUntilChanged().collect(::sendDisplay)
         }
         scope.launch {
             // Also corrects the glasses' clock, which drifts a little.
@@ -83,7 +88,7 @@ class Controller(
         if (mode == _mode.value) return
         stopWork()
         _mode.value = mode
-        send(PhoneMessage.SetMode(mode))
+        present(if (mode == Mode.Music) Mode.Music else Mode.Clock)
         if (mode == Mode.Music) _music.value?.let(::send)
         // The models take a lot of memory, so they only stay for a while.
         idle?.cancel()
@@ -97,24 +102,35 @@ class Controller(
 
     fun startCaptions() {
         show(Mode.Captions)
-        startWork(listens = true) { captions.run() }
+        startWork(Mode.Captions, listens = true) { captions.run() }
     }
 
     fun listenForQuestion() {
         show(Mode.Assistant)
-        startWork(listens = true) { assistant.listen(settings.current().spokenByUser) }
+        startWork(Mode.Assistant, listens = true) { assistant.listen(settings.current().spokenByUser) }
     }
 
     fun ask(question: String) {
         if (question.isBlank()) return
         show(Mode.Assistant)
-        startWork(listens = false) { assistant.ask(question) }
+        startWork(Mode.Assistant, listens = false) { assistant.ask(question) }
+    }
+
+    fun newChat() {
+        assistant.clear()
+        present(Mode.Clock)
     }
 
     fun stopWork() {
+        if (work?.isActive != true) return
         work?.cancel()
-        work = null
+        finishWork()
+    }
+
+    /** An answer stays on the glasses to be read. Captions and unanswered questions make way for the clock. */
+    private fun finishWork() {
         _listening.value = false
+        if (onGlasses == Mode.Captions || !assistant.hasAnswer) present(Mode.Clock)
     }
 
     fun startTimer(request: TimerRequest) {
@@ -143,8 +159,9 @@ class Controller(
 
     fun sendTime() = send(time())
 
-    private fun startWork(listens: Boolean, block: suspend () -> Unit) {
-        stopWork()
+    private fun startWork(mode: Mode, listens: Boolean, block: suspend () -> Unit) {
+        work?.cancel()
+        present(mode)
         idle?.cancel()
         problem.value = null
         _listening.value = listens
@@ -154,19 +171,32 @@ class Controller(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log(e)
                 problem.value = e.message ?: e.javaClass.simpleName
             }
-            _listening.value = false
+            finishWork()
         }
     }
 
     private suspend fun resync() {
         sendTime()
-        glasses.send(settings.current().display())
-        glasses.send(PhoneMessage.SetMode(_mode.value))
+        sendDisplay(settings.current().display())
+        glasses.send(PhoneMessage.SetMode(onGlasses))
         _timer.value?.let { glasses.send(PhoneMessage.Timer(it.left.inWholeSeconds.coerceAtLeast(1), it.request.label)) }
         _music.value?.let(glasses::send)
-        if (_mode.value == Mode.Captions) captions.resend()
+        if (onGlasses == Mode.Captions) captions.resend()
+    }
+
+    private fun present(mode: Mode) {
+        if (mode == onGlasses) return
+        onGlasses = mode
+        send(PhoneMessage.SetMode(mode))
+    }
+
+    /** The preview stays upright and on, so it only gets the language. */
+    private fun sendDisplay(display: PhoneMessage.Display) {
+        glasses.send(display)
+        preview(display.copy(screenOffSeconds = 0, mirror = false, rotated = false).encode())
     }
 
     private fun send(message: PhoneMessage) {
@@ -176,6 +206,7 @@ class Controller(
 
     private companion object {
         const val NOTIFICATION_SECONDS = 7
-        fun Settings.display() = PhoneMessage.Display(brightness, screenOffSeconds, mirror, rotated)
     }
+
+    private fun Settings.display() = PhoneMessage.Display(brightness, screenOffSeconds, mirror, rotated, serbian())
 }
