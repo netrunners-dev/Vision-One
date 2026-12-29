@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds and runs the host tests, then draws docs/images/glasses-ui.png.
-# Needs uv, which fetches the pinned zig compiler, and Node for the picture.
+# Builds and runs the host tests, then draws docs/images/glasses-ui.png and .gif.
+# Needs uv, which fetches the pinned compiler and image library.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 out=firmware/build/host
@@ -12,5 +12,5 @@ cxx firmware/lib/protocol/src/*.cpp firmware/lib/ui/src/*.cpp firmware/test/host
 ui=$!
 wait $protocol && wait $ui
 "$out/protocol.exe" docs/protocol-vectors.txt
-"$out/ui.exe" "$out/preview.raw"
-node firmware/tools/preview.mjs "$out/preview.raw" docs/images/glasses-ui.png
+"$out/ui.exe" "$out"
+uvx --with pillow==13.0.0 python firmware/tools/preview.py "$out" docs/images

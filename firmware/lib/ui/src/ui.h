@@ -14,8 +14,8 @@ namespace vo {
 // UTF-8 to displayable characters: drops emoji, joiners and control characters, folds whitespace.
 std::u32string displayText(const std::string& utf8);
 
-// Breaks text into rows of at most `columns`, at spaces where possible.
-std::vector<std::u32string> wrap(const std::u32string& text, size_t columns);
+// Breaks text into rows no wider than `width` pixels, at spaces where possible.
+std::vector<std::u32string> wrap(const std::u32string& text, const Font& font, int width);
 
 class Ui {
  public:
@@ -24,7 +24,8 @@ class Ui {
   void setPasskey(int32_t code, uint32_t now);  // negative hides it
   void setBattery(int percent);                 // negative means unknown
 
-  // Redraws when something changed. Returns true when the canvas has a new picture.
+  // Redraws when something changed or moves. Returns true when the canvas has a new picture.
+  // Draws nothing while the screen is off.
   bool render(Canvas& canvas, uint32_t now);
 
   bool screenOn(uint32_t now) const;
@@ -33,32 +34,40 @@ class Ui {
   bool rotated() const { return rotated_; }
 
  private:
+  enum class View : uint8_t { None, Passkey, TimerDone, Notification, Clock, Captions, Listening, Thinking, Answer, Music };
+
   struct Line {
     uint16_t id;
     bool final, translated;
-    std::u32string text;
+    std::vector<std::u32string> rows;
   };
   // Text that scrolls up by itself once it no longer fits.
   struct Scroller {
     std::vector<std::u32string> rows;
-    uint32_t holdUntil = 0, last = 0;
+    uint32_t holdUntil = 0;
     float offset = 0;
     void restart(uint32_t now);
   };
 
   void touch(uint32_t now);
   void redrawIn(uint32_t now, uint32_t ms);
-  void drawScroller(Canvas& c, Scroller& s, const Font& f, int top, uint16_t color, uint32_t now);
+  View view() const;
+  void drawScroller(Canvas& c, Scroller& s, const Font& f, int top, int bottom, uint16_t color, uint32_t now);
+  void drawPasskey(Canvas& c);
+  void drawTimerDone(Canvas& c, uint32_t now);
   void drawClock(Canvas& c, uint32_t now);
-  void drawCaptions(Canvas& c);
-  void drawAssistant(Canvas& c, uint32_t now);
+  void drawCaptions(Canvas& c, uint32_t now);
+  void drawListening(Canvas& c, uint32_t now);
+  void drawThinking(Canvas& c, uint32_t now);
   void drawMusic(Canvas& c, uint32_t now);
   void drawNotification(Canvas& c, uint32_t now);
   void drawTimerBadge(Canvas& c, uint32_t now);
   uint32_t unixNow(uint32_t now) const { return timeBase_ + (now - timeAt_) / 1000; }
 
   bool dirty_ = true;
-  uint32_t nextDraw_ = 0;
+  uint32_t nextDraw_ = 0, lastDraw_ = 0, elapsed_ = 0;
+  View shown_ = View::None;
+  uint32_t shownAt_ = 0;
   uint32_t lastActivity_ = 0;
   bool connected_ = false;
   int32_t passkey_ = -1;
@@ -73,23 +82,24 @@ class Ui {
   bool mirror_ = false, rotated_ = false;
 
   std::deque<Line> captions_;
+  float captionTop_ = 0;
 
   AssistantState assistant_ = AssistantState::Listening;
   std::string answer_;
   Scroller answerView_;
 
   bool notifying_ = false;
-  uint32_t notifyUntil_ = 0;
+  uint32_t notifyAt_ = 0, notifyUntil_ = 0;
   std::u32string notifyApp_, notifyTitle_;
   Scroller notifyView_;
 
   bool playing_ = false;
   uint16_t position_ = 0, duration_ = 0;
-  uint32_t musicAt_ = 0;
+  uint32_t musicAt_ = 0, titleAt_ = 0;
   std::u32string artist_, title_;
 
   bool timing_ = false, timerDone_ = false;
-  uint32_t timerEnd_ = 0;
+  uint32_t timerStart_ = 0, timerEnd_ = 0;
   std::u32string timerLabel_;
 };
 

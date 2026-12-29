@@ -1,21 +1,26 @@
 #include "ui.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace vo {
 
 namespace {
 
-constexpr uint16_t kWhite = rgb(255, 255, 255), kGrey = rgb(150, 150, 150), kDim = rgb(60, 60, 60);
+// Black is see-through on the glasses, so everything is light on black and nothing is boxed in.
+constexpr uint16_t kBlack = 0, kWhite = rgb(255, 255, 255), kSoft = rgb(210, 210, 210), kGrey = rgb(146, 146, 146), kDim = rgb(60, 60, 60);
 constexpr uint16_t kRed = rgb(239, 63, 64);
 
+constexpr uint32_t kFrameMs = 33;          // while something moves
+constexpr uint32_t kEnterMs = 240;         // a new view rises and fades in
 constexpr uint32_t kHoldMs = 2500;         // before long text starts to scroll
-constexpr uint32_t kRowMs = 1400;          // time to scroll one row
-constexpr uint32_t kFrameMs = 50;          // while something moves
+constexpr uint32_t kRowMs = 1500;          // time to scroll one row
 constexpr uint32_t kTimerDoneMs = 8000;
-constexpr size_t kMaxCaptionLines = 6;
+constexpr size_t kMaxCaptionLines = 8;
 constexpr size_t kMaxAnswer = 4096;
+constexpr int kAnswerWidth = kWidth - 6;   // leaves room for the scroll mark
+constexpr int kNoteTop = 23, kNoteBottom = 72;
 
 bool reached(uint32_t now, uint32_t when) { return static_cast<int32_t>(now - when) >= 0; }
 
@@ -30,17 +35,29 @@ std::u32string clockText(uint32_t seconds) {
   return ascii(out);
 }
 
-// Day and month for a day count since 1970-01-01.
-void civil(uint32_t days, unsigned& day, unsigned& month) {
+// "Tue 29 Dec", or "29 Dec" without the weekday, for a day count since 1970-01-01.
+std::u32string dateText(uint32_t days, bool weekday) {
+  static const char* kDays[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+  static const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
   const uint32_t z = days + 719468, doe = z % 146097;
   const uint32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
   const uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
-  day = doy - (153 * mp + 2) / 5 + 1;
-  month = mp < 10 ? mp + 3 : mp - 9;
+  char out[16];
+  std::snprintf(out, sizeof out, "%s%s%u %s", weekday ? kDays[(days + 3) % 7] : "", weekday ? " " : "", unsigned(doy - (153 * mp + 2) / 5 + 1), kMonths[mp < 10 ? mp + 2 : mp - 10]);
+  return ascii(out);
 }
 
-std::u32string fit(const std::u32string& s, size_t columns) {
-  return s.size() <= columns ? s : s.substr(0, columns - 1) + U"…";
+std::u32string fit(const std::u32string& s, const Font& f, int width) {
+  if (f.width(s) <= width) return s;
+  std::u32string out = s;
+  while (!out.empty() && f.width(out + U"…") > width) out.pop_back();
+  while (!out.empty() && out.back() == ' ') out.pop_back();
+  return out + U"…";
+}
+
+// 0 to 1 and back, once per period.
+float pulse(uint32_t now, uint32_t period, uint32_t delay = 0) {
+  return 0.5f - 0.5f * std::cos(static_cast<float>((now - delay) % period) / period * 2 * 3.14159265f);
 }
 
 }  // namespace
@@ -59,7 +76,7 @@ std::u32string displayText(const std::string& utf8) {
   return out;
 }
 
-std::vector<std::u32string> wrap(const std::u32string& text, size_t columns) {
+std::vector<std::u32string> wrap(const std::u32string& text, const Font& font, int width) {
   std::vector<std::u32string> rows;
   size_t at = 0;
   while (at < text.size()) {
@@ -67,11 +84,15 @@ std::vector<std::u32string> wrap(const std::u32string& text, size_t columns) {
       ++at;
       continue;
     }
-    size_t end = std::min(at + columns, text.size());
-    if (end < text.size() && text[end] != ' ') {
-      const size_t space = text.rfind(' ', end);
-      if (space != std::u32string::npos && space > at) end = space;
+    size_t end = at, space = at;
+    for (int w = 0; end < text.size(); ++end) {
+      w += font.find(text[end]).advance;
+      if (text[end] == ' ')
+        space = end;
+      else if (w > width && end > at)
+        break;
     }
+    if (end < text.size() && space > at) end = space;
     size_t last = end;
     while (last > at && text[last - 1] == ' ') --last;
     rows.push_back(text.substr(at, last - at));
@@ -83,7 +104,6 @@ std::vector<std::u32string> wrap(const std::u32string& text, size_t columns) {
 void Ui::Scroller::restart(uint32_t now) {
   rows.clear();
   offset = 0;
-  last = now;
   holdUntil = now + kHoldMs;
 }
 
@@ -102,6 +122,7 @@ void Ui::setConnected(bool connected, uint32_t now) {
   if (!connected) {
     mode_ = Mode::Clock;
     captions_.clear();
+    captionTop_ = 0;
     answer_.clear();
     answerView_.restart(now);
     notifying_ = false;
@@ -141,6 +162,7 @@ void Ui::onMessage(const std::vector<uint8_t>& message, uint32_t now) {
       if (!r.ok() || mode > static_cast<uint8_t>(Mode::Music)) return;
       if (static_cast<Mode>(mode) != mode_) {
         captions_.clear();
+        captionTop_ = 0;
         answer_.clear();
         answerView_.restart(now);
         assistant_ = AssistantState::Listening;
@@ -163,10 +185,13 @@ void Ui::onMessage(const std::vector<uint8_t>& message, uint32_t now) {
       auto it = std::find_if(captions_.begin(), captions_.end(), [&](const Line& l) { return l.id == id; });
       if (it == captions_.end()) {
         captions_.push_back({id, false, false, {}});
-        if (captions_.size() > kMaxCaptionLines) captions_.pop_front();
+        if (captions_.size() > kMaxCaptionLines) {
+          captionTop_ = std::max(0.0f, captionTop_ - static_cast<float>(captions_.front().rows.size() * kText.line));
+          captions_.pop_front();
+        }
         it = captions_.end() - 1;
       }
-      it->final = flags & 1, it->translated = flags & 2, it->text = text;
+      it->final = flags & 1, it->translated = flags & 2, it->rows = wrap(text, kText, kWidth);
       return touch(now);
     }
     case Type::Assistant: {
@@ -178,7 +203,7 @@ void Ui::onMessage(const std::vector<uint8_t>& message, uint32_t now) {
         if (assistant_ == AssistantState::Error) answer_.clear();
         if (answer_.empty()) answerView_.restart(now);
         answer_ += utf8Prefix(text, kMaxAnswer - std::min(kMaxAnswer, answer_.size()));
-        answerView_.rows = wrap(displayText(answer_), kWidth / kLarge.width);
+        answerView_.rows = wrap(displayText(answer_), kText, kAnswerWidth);
       } else if (assistant_ != AssistantState::Done) {
         answer_.clear();
         answerView_.restart(now);
@@ -190,22 +215,26 @@ void Ui::onMessage(const std::vector<uint8_t>& message, uint32_t now) {
       const std::string app = r.str8(), title = r.str8(), body = r.text();
       if (!r.ok()) return;
       notifyApp_ = displayText(app), notifyTitle_ = displayText(title);
+      if (notifyTitle_.empty()) std::swap(notifyApp_, notifyTitle_);
       notifyView_.restart(now);
-      notifyView_.rows = wrap(displayText(body), kWidth / kSmall.width);
+      notifyView_.rows = wrap(displayText(body), kSmall, kAnswerWidth);
       // Long texts stay until they have scrolled through.
-      const int hiddenRows = static_cast<int>(notifyView_.rows.size()) - 4;
-      const uint32_t scroll = hiddenRows > 0 ? 2 * kHoldMs + hiddenRows * kRowMs : 0;
+      const int hidden = static_cast<int>(notifyView_.rows.size()) * kSmall.line - (kNoteBottom - kNoteTop);
+      const uint32_t scroll = hidden > 0 ? 2 * kHoldMs + hidden * kRowMs / kSmall.line : 0;
+      notifyAt_ = now;
       notifyUntil_ = now + std::max<uint32_t>(seconds * 1000u, scroll);
+      if (notifying_) shown_ = View::None;  // the next one enters like the first
       notifying_ = true;
       return touch(now);
     }
     case Type::Music: {
       const bool playing = r.u8() != 0;
       const uint16_t position = r.u16(), duration = r.u16();
-      const std::string artist = r.str8(), title = r.text();
+      const std::u32string artist = displayText(r.str8()), title = displayText(r.text());
       if (!r.ok()) return;
+      if (title != title_) titleAt_ = now;
       playing_ = playing, position_ = position, duration_ = duration, musicAt_ = now;
-      artist_ = displayText(artist), title_ = displayText(title);
+      artist_ = artist, title_ = title;
       if (mode_ == Mode::Music) touch(now);
       return;
     }
@@ -215,13 +244,28 @@ void Ui::onMessage(const std::vector<uint8_t>& message, uint32_t now) {
       if (!r.ok()) return;
       timing_ = seconds > 0 && seconds < 7 * 86400u;
       timerDone_ = false;
-      timerEnd_ = now + seconds * 1000u;
+      timerStart_ = now, timerEnd_ = now + seconds * 1000u;
       timerLabel_ = displayText(label);
       return touch(now);
     }
     default:
       return;
   }
+}
+
+Ui::View Ui::view() const {
+  if (passkey_ >= 0) return View::Passkey;
+  if (timerDone_) return View::TimerDone;
+  if (notifying_) return View::Notification;
+  switch (mode_) {
+    case Mode::Clock: return View::Clock;
+    case Mode::Captions: return captions_.empty() ? View::Listening : View::Captions;
+    case Mode::Assistant:
+      if (assistant_ == AssistantState::Listening) return View::Listening;
+      return answer_.empty() ? View::Thinking : View::Answer;
+    case Mode::Music: return View::Music;
+  }
+  return View::Clock;
 }
 
 bool Ui::render(Canvas& c, uint32_t now) {
@@ -231,146 +275,203 @@ bool Ui::render(Canvas& c, uint32_t now) {
   // Keeps the clock right when the millisecond counter wraps after 49 days.
   if (hasTime_ && now - timeAt_ >= 3600000u) timeBase_ += 3600, timeAt_ += 3600000u;
 
+  if (!screenOn(now)) {
+    shown_ = View::None, dirty_ = true;
+    return false;
+  }
   if (!dirty_ && !reached(now, nextDraw_)) return false;
   dirty_ = false;
   nextDraw_ = now + 60000;
+  // Capped, so that nothing jumps after a pause in drawing.
+  elapsed_ = std::min(now - lastDraw_, 2 * kFrameMs);
+  lastDraw_ = now;
 
   c.clear();
-  if (passkey_ >= 0) {
-    char code[8];
-    std::snprintf(code, sizeof code, "%06u", unsigned(passkey_ % 1000000));
-    c.centered(kSmall, 8, U"Pairing code", kGrey);
-    c.centered(kLarge, 30, ascii(code), kRed, 2);
-    return true;
+  const View current = view();
+  if (current != shown_) shown_ = current, shownAt_ = now;
+  if (now - shownAt_ < kEnterMs) {
+    const float left = 1 - static_cast<float>(now - shownAt_) / kEnterMs;
+    // Notifications drop in from above, everything else rises.
+    c.shift(static_cast<int>((current == View::Notification ? -14 : 8) * left * left), static_cast<uint8_t>(255 * (1 - left * left)));
+    redrawIn(now, kFrameMs);
   }
-  if (timerDone_) {
-    const bool on = (now - timerEnd_) / 400 % 2 == 0;
-    c.centered(kSmall, 10, fit(timerLabel_, 26), kGrey);
-    c.centered(kLarge, 34, U"Time's up", on ? kRed : kDim);
-    redrawIn(now, 100);
-    return true;
-  }
-  if (notifying_) {
-    drawNotification(c, now);
-    return true;
-  }
-  switch (mode_) {
-    case Mode::Clock: drawClock(c, now); break;
-    case Mode::Captions: drawCaptions(c); break;
-    case Mode::Assistant: drawAssistant(c, now); break;
-    case Mode::Music: drawMusic(c, now); break;
+  switch (current) {
+    case View::Passkey: drawPasskey(c); return true;
+    case View::TimerDone: drawTimerDone(c, now); return true;
+    case View::Notification: drawNotification(c, now); return true;
+    case View::Clock: drawClock(c, now); return true;
+    case View::Captions: drawCaptions(c, now); break;
+    case View::Listening: drawListening(c, now); break;
+    case View::Thinking: drawThinking(c, now); break;
+    case View::Answer: drawScroller(c, answerView_, kText, 0, kHeight, assistant_ == AssistantState::Error ? kRed : kWhite, now); break;
+    case View::Music: drawMusic(c, now); break;
+    case View::None: break;
   }
   if (timing_) drawTimerBadge(c, now);
   return true;
 }
 
-void Ui::drawScroller(Canvas& c, Scroller& s, const Font& f, int top, uint16_t color, uint32_t now) {
-  const int hidden = static_cast<int>(s.rows.size()) * f.height - (kHeight - top);
-  // The step is capped so that text never jumps after a pause in drawing.
-  if (hidden > 0 && reached(now, s.holdUntil))
-    s.offset = std::min<float>(hidden, s.offset + float(std::min(now - s.last, 2 * kFrameMs)) * f.height / kRowMs);
-  s.last = now;
-  if (s.offset < hidden) redrawIn(now, reached(now, s.holdUntil) ? kFrameMs : s.holdUntil - now);
-  int y = top - static_cast<int>(s.offset);
-  for (const auto& row : s.rows) {
-    if (y + f.height > top) c.text(f, 0, y, row, color);
-    y += f.height;
+void Ui::drawScroller(Canvas& c, Scroller& s, const Font& f, int top, int bottom, uint16_t color, uint32_t now) {
+  const int view = bottom - top, total = static_cast<int>(s.rows.size()) * f.line, hidden = std::max(0, total - view);
+  const bool moving = hidden > 0 && reached(now, s.holdUntil);
+  if (moving) s.offset = std::min<float>(hidden, s.offset + static_cast<float>(elapsed_ * f.line) / kRowMs);
+  if (s.offset < hidden) redrawIn(now, moving ? kFrameMs : s.holdUntil - now);
+  const int offset = static_cast<int>(s.offset);
+  c.clip(0, top, kWidth, view, 0, std::min(offset, 10), std::min(hidden - offset, 10));
+  for (size_t i = 0; i < s.rows.size(); ++i) c.text(f, 0, top - offset + static_cast<int>(i) * f.line, s.rows[i], color);
+  c.unclip();
+  if (hidden > 0) {
+    const float size = std::max(8.0f, static_cast<float>(view * view) / total);
+    c.capsule(kWidth - 2, top, 2, view, kDim);
+    c.capsule(kWidth - 2, top + (view - size) * s.offset / hidden, 2, size, kGrey);
   }
+}
+
+void Ui::drawPasskey(Canvas& c) {
+  char code[8];
+  std::snprintf(code, sizeof code, "%06u", unsigned(passkey_ % 1000000));
+  c.centered(kSmall, 4, U"Enter this code on the phone", kGrey);
+  c.centered(kDigits, 22, ascii(code), kRed);
+}
+
+void Ui::drawTimerDone(Canvas& c, uint32_t now) {
+  const float wave = static_cast<float>((now - timerEnd_) % 1200) / 1200;
+  c.circle(80, 25, 6, kRed);
+  c.arc(80, 25, 9 + 14 * wave, 2, 0, 1, kRed, static_cast<uint8_t>(230 * (1 - wave)));
+  c.centered(kText, 54, fit(timerLabel_.empty() ? U"Time's up" : timerLabel_, kText, kWidth), kWhite);
+  redrawIn(now, kFrameMs);
 }
 
 void Ui::drawClock(Canvas& c, uint32_t now) {
+  constexpr int kRow = 62;
   if (hasTime_) {
     const uint32_t local = unixNow(now) + utcOffset_;
-    unsigned hour = local / 3600 % 24, day, month;
+    unsigned hour = local / 3600 % 24;
     if (!clock24_) hour = hour % 12 ? hour % 12 : 12;
     char out[12];
-    std::snprintf(out, sizeof out, "%02u:%02u", hour, unsigned(local / 60 % 60));
-    c.centered(kLarge, 4, ascii(out), kWhite, 3);
-    civil(local / 86400, day, month);
-    std::snprintf(out, sizeof out, "%u.%u.", day, month);
-    c.text(kSmall, 4, 66, ascii(out), kGrey);
+    std::snprintf(out, sizeof out, clock24_ ? "%02u:%02u" : "%u:%02u", hour, unsigned(local / 60 % 60));
+    c.centered(kDigits, 3, ascii(out), kWhite);
+    if (connected_) c.text(kSmall, 2, kRow, dateText(local / 86400, !timing_), kGrey);
     redrawIn(now, 60000 - (local % 60 * 1000 + (now - timeAt_) % 1000));
   } else {
-    c.centered(kLarge, 24, U"Vision One", kWhite);
+    c.centered(kText, 26, U"Vision One", kWhite);
   }
-  if (!connected_) c.centered(kSmall, 66, U"No phone", kRed);
+  if (!connected_) {
+    c.circle(6, kRow + 8.5f, 2.5f, kRed);
+    c.text(kSmall, 13, kRow, U"No phone", kGrey);
+  }
   if (battery_ >= 0) {
+    const int level = std::min(battery_, 100);
+    const uint16_t color = level <= 15 ? kRed : kGrey;
     char out[8];
-    std::snprintf(out, sizeof out, "%d%%", std::min(battery_, 100));
+    std::snprintf(out, sizeof out, "%d%%", level);
     const std::u32string text = ascii(out);
-    c.text(kSmall, kWidth - 4 - static_cast<int>(text.size()) * kSmall.width, 66, text, battery_ <= 15 ? kRed : kGrey);
+    c.capsule(kWidth - 22, kRow + 6, 20, 5, kDim);
+    c.capsule(kWidth - 22, kRow + 6, std::max(5, level * 20 / 100), 5, level <= 15 ? kRed : kWhite);
+    c.text(kSmall, kWidth - 26 - kSmall.width(text), kRow, text, color);
   }
+  if (timing_) drawTimerBadge(c, now);
 }
 
-void Ui::drawCaptions(Canvas& c) {
-  struct Row {
-    std::u32string text;
-    uint16_t color;
-  };
-  std::vector<Row> rows;
+void Ui::drawCaptions(Canvas& c, uint32_t now) {
+  int total = 0;
+  for (const Line& l : captions_) total += static_cast<int>(l.rows.size()) * kText.line;
+  const float target = std::max(0, total - kHeight);
+  const float gap = target - captionTop_;
+  if (std::fabs(gap) < 0.6f) {
+    captionTop_ = target;
+  } else {
+    // Slides up quickly at first, then settles.
+    captionTop_ += gap * std::min(1.0f, static_cast<float>(elapsed_) / 90);
+    redrawIn(now, kFrameMs);
+  }
+  int y = -static_cast<int>(captionTop_ + 0.5f);
+  c.clip(0, 0, kWidth, kHeight, 0, std::min<int>(captionTop_, 14));
   for (const Line& l : captions_)
-    for (auto& row : wrap(l.text, kWidth / kLarge.width))
-      rows.push_back({std::move(row), l.translated ? kRed : l.final ? kWhite : kGrey});
-  if (rows.empty()) return c.centered(kLarge, 30, U"Listening…", kRed);
-  const size_t visible = kHeight / kLarge.height;
-  const size_t from = rows.size() > visible ? rows.size() - visible : 0;
-  for (size_t i = from; i < rows.size(); ++i) c.text(kLarge, 0, static_cast<int>(i - from) * kLarge.height, rows[i].text, rows[i].color);
+    for (const auto& row : l.rows) {
+      c.text(kText, 0, y, row, l.translated ? kRed : l.final ? kWhite : kGrey);
+      y += kText.line;
+    }
+  c.unclip();
 }
 
-void Ui::drawAssistant(Canvas& c, uint32_t now) {
-  if (assistant_ == AssistantState::Listening) return c.centered(kLarge, 30, U"Listening…", kRed);
-  if (answer_.empty()) {
-    static const char32_t* kDots[] = {U"Thinking   ", U"Thinking.  ", U"Thinking.. ", U"Thinking..."};
-    redrawIn(now, 300);
-    return c.centered(kLarge, 30, kDots[now / 300 % 4], kRed);
+void Ui::drawListening(Canvas& c, uint32_t now) {
+  static const uint16_t kPeriods[] = {900, 700, 1100, 800, 1000};
+  for (int i = 0; i < 5; ++i) {
+    const float h = 6 + (i == 2 ? 26 : i % 2 ? 20 : 12) * pulse(now, kPeriods[i], i * 130);
+    c.capsule(58 + i * 10, 30 - h / 2, 4, h, kRed);
   }
-  drawScroller(c, answerView_, kLarge, 0, assistant_ == AssistantState::Error ? kRed : kWhite, now);
+  c.centered(kSmall, 58, U"Listening", kGrey);
+  redrawIn(now, kFrameMs);
+}
+
+void Ui::drawThinking(Canvas& c, uint32_t now) {
+  for (int i = 0; i < 3; ++i) {
+    const float p = pulse(now + 1200, 1200, i * 180);
+    c.circle(64 + i * 16, 38 - 5 * p, 4, kRed, static_cast<uint8_t>(90 + 165 * p));
+  }
+  redrawIn(now, kFrameMs);
 }
 
 void Ui::drawMusic(Canvas& c, uint32_t now) {
-  if (title_.empty()) return c.centered(kLarge, 30, U"No music", kGrey);
-  const uint32_t since = now - musicAt_;
-  const int width = static_cast<int>(title_.size()) * kLarge.width;
+  if (title_.empty()) return c.centered(kText, 30, U"Nothing playing", kGrey);
+  const int width = kText.width(title_);
   if (width <= kWidth) {
-    c.centered(kLarge, 10, title_, kWhite);
+    c.centered(kText, 8, title_, kWhite);
   } else {
     // Runs around after a pause, with a gap before the title repeats.
-    const int loop = width + 40;
-    const int shift = since > kHoldMs ? static_cast<int>((since - kHoldMs) / 30 % loop) : 0;
-    c.text(kLarge, -shift, 10, title_, kWhite);
-    c.text(kLarge, loop - shift, 10, title_, kWhite);
-    redrawIn(now, since > kHoldMs ? kFrameMs : kHoldMs - since);
+    const uint32_t since = (now - titleAt_) % (kHoldMs + (width + 36) * 28u);
+    const int shift = since > kHoldMs ? static_cast<int>((since - kHoldMs) / 28) : 0;
+    c.clip(0, 0, kWidth, kHeight, shift ? 12 : 0);
+    c.text(kText, -shift, 8, title_, kWhite);
+    c.text(kText, width + 36 - shift, 8, title_, kWhite);
+    c.unclip();
+    redrawIn(now, shift ? kFrameMs : kHoldMs - since + 1);
   }
-  c.centered(kSmall, 34, fit(artist_, 26), kRed);
+  constexpr int kBars = 15;
+  const std::u32string artist = fit(artist_, kSmall, kWidth - 2 * kBars);
+  const int left = (kWidth - kSmall.width(artist) - kBars) / 2;
+  for (int i = 0; i < 3; ++i) {
+    static const uint16_t kPeriods[] = {620, 480, 760};
+    const float h = playing_ ? 3 + 7 * pulse(now, kPeriods[i], i * 90) : 3;
+    c.capsule(left + i * 4, 43 - h, 2, h, kRed);
+  }
+  c.text(kSmall, left + kBars, 31, artist, kSoft);
+  if (playing_) redrawIn(now, 80);
+
   if (duration_ == 0) return;
-  const uint32_t at = std::min<uint32_t>(duration_, position_ + (playing_ ? since / 1000 : 0));
-  c.rect(4, 56, kWidth - 8, 3, kDim);
-  c.rect(4, 56, (kWidth - 8) * at / duration_, 3, kRed);
+  const uint32_t at = std::min<uint32_t>(duration_, position_ + (playing_ ? (now - musicAt_) / 1000 : 0));
+  c.capsule(2, 55, kWidth - 4, 4, kDim);
+  c.capsule(2, 55, std::max(4.0f, static_cast<float>((kWidth - 4) * at) / duration_), 4, kRed);
   const std::u32string total = clockText(duration_);
-  c.text(kSmall, 4, 64, clockText(at), kGrey);
-  c.text(kSmall, kWidth - 4 - static_cast<int>(total.size()) * kSmall.width, 64, total, kGrey);
-  if (!playing_) c.centered(kSmall, 64, U"Paused", kGrey);
-  if (playing_ && at < duration_) redrawIn(now, 1000 - since % 1000);
+  c.text(kSmall, 2, 62, clockText(at), kGrey);
+  c.text(kSmall, kWidth - 2 - kSmall.width(total), 62, total, kGrey);
+  if (!playing_) c.centered(kSmall, 62, U"Paused", kGrey);
 }
 
 void Ui::drawNotification(Canvas& c, uint32_t now) {
-  drawScroller(c, notifyView_, kSmall, 28, kWhite, now);
-  c.rect(0, 0, kWidth, 28, 0);
-  c.text(kSmall, 0, 0, fit(notifyApp_, 26), kRed);
-  c.text(kSmall, 0, 13, fit(notifyTitle_, 26), kWhite);
-  redrawIn(now, notifyUntil_ - now);
+  const std::u32string app = fit(notifyApp_, kSmall, 60);
+  const int appWidth = kSmall.width(app);
+  c.capsule(0, 3, 3, 15, kRed);
+  c.text(kText, 8, 0, fit(notifyTitle_, kText, kWidth - 8 - (appWidth ? appWidth + 8 : 0)), kWhite);
+  c.text(kSmall, kWidth - appWidth, 3, app, kGrey);
+  drawScroller(c, notifyView_, kSmall, kNoteTop, kNoteBottom, kSoft, now);
+  const float left = static_cast<float>(notifyUntil_ - now) / (notifyUntil_ - notifyAt_);
+  c.capsule(0, 76, kWidth, 2, kDim);
+  c.capsule(0, 76, std::max(2.0f, kWidth * left), 2, kGrey);
+  redrawIn(now, std::min<uint32_t>(60, notifyUntil_ - now));
 }
 
 void Ui::drawTimerBadge(Canvas& c, uint32_t now) {
   const uint32_t left = timerEnd_ - now;
   const std::u32string text = clockText((left + 999) / 1000);
-  const int width = static_cast<int>(text.size()) * kSmall.width;
-  const bool clock = mode_ == Mode::Clock;
-  const int x = clock ? (kWidth - width) / 2 : kWidth - width - 2;
-  const int y = clock ? 66 : 0;
-  if (clock && !connected_) return redrawIn(now, 1000);
-  c.rect(x - 2, y, width + 4, kSmall.height, 0);
-  c.text(kSmall, x, y, text, kRed);
+  const int width = kSmall.width(text) + 13;
+  const bool clock = shown_ == View::Clock;
+  const int x = clock ? 60 : kWidth - width - 1, y = clock ? 62 : 0;
+  if (!clock) c.rect(x - 4, y, width + 5, kSmall.line, kBlack);
+  c.arc(x + 5, y + 8.5f, 5, 2, 0, 1, kDim);
+  c.arc(x + 5, y + 8.5f, 5, 2, 0, static_cast<float>(left) / (timerEnd_ - timerStart_), kRed);
+  c.text(kSmall, x + 13, y, text, kWhite);
   redrawIn(now, left % 1000 ? left % 1000 : 1000);
 }
 
