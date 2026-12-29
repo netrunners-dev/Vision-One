@@ -5,7 +5,16 @@ import dev.netrunners.visionone.protocol.GlassesMessage
 import dev.netrunners.visionone.protocol.PhoneMessage
 import dev.netrunners.visionone.protocol.PhoneMessage.Assistant
 import dev.netrunners.visionone.protocol.PhoneMessage.Caption
+import dev.netrunners.visionone.protocol.SoundDecoder
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
 
 sealed interface LinkState {
     data object Off : LinkState
@@ -19,11 +28,20 @@ sealed interface LinkState {
     /** The glasses forgot this phone. The old pairing has to be removed in the Bluetooth settings. */
     data object PairAgain : LinkState
     data class Connected(val info: GlassesMessage.Info, val status: GlassesMessage.Status? = null) : LinkState
+
+    /** The glasses are getting a new program. They start again when they have all of it. */
+    data class Updating(val percent: Int) : LinkState
 }
 
 /** The connection to one pair of glasses. */
 interface Glasses {
     val state: StateFlow<LinkState>
+
+    /** Emits when the glasses heard their wake word. [sound] then has everything that came after it. */
+    val wakes: Flow<Unit>
+
+    /** What the microphone of the glasses hears, as 16 kHz mono 16-bit PCM. They have to be told to send it. */
+    fun sound(): Flow<ByteArray>
 
     /** Finds the glasses and stays connected until [stop]. */
     fun start()
@@ -34,6 +52,48 @@ interface Glasses {
 
     /** Queues a message. It is dropped when the glasses are not connected. */
     fun send(message: PhoneMessage)
+
+    /** Gives connected glasses a new program. [state] tells how far it is. */
+    fun update(program: ByteArray)
+}
+
+/** Keeps the sound of the glasses until the speech model is ready for it. */
+class SoundInbox(private val clock: TimeSource = TimeSource.Monotonic) {
+    private val waiting = Channel<ByteArray>(MAX_PACKETS, BufferOverflow.DROP_OLDEST)
+    private var decoder = SoundDecoder()
+    private var openSince: TimeMark? = null
+
+    /** The glasses heard the wake word, so what follows is a question. */
+    @Synchronized
+    fun open() {
+        do { /* throw away what is left */ } while (waiting.tryReceive().isSuccess)
+        decoder = SoundDecoder()
+        openSince = clock.markNow()
+    }
+
+    @Synchronized
+    fun put(packet: ByteArray) {
+        if (openSince != null) waiting.trySend(decoder.decode(packet))
+    }
+
+    fun sound(): Flow<ByteArray> = flow {
+        if (!isFresh()) open()
+        for (piece in waiting) emit(piece)
+    }.onCompletion { close() }
+
+    /** Nobody wants the sound of a wake word that was a while ago. */
+    @Synchronized
+    private fun isFresh() = openSince?.let { it.elapsedNow() < MAX_AGE } == true
+
+    @Synchronized
+    private fun close() {
+        openSince = null
+    }
+
+    private companion object {
+        const val MAX_PACKETS = 1000 // half a minute
+        val MAX_AGE = 5.seconds
+    }
 }
 
 /** Messages waiting for the radio. Newer ones replace those that no longer matter. */
@@ -61,7 +121,7 @@ class Outbox {
 
     private fun replaces(new: PhoneMessage, old: PhoneMessage) = when (new) {
         is Caption -> old is Caption && old.line == new.line
-        is PhoneMessage.Time, is PhoneMessage.Display, is PhoneMessage.Music, is PhoneMessage.Timer -> new::class == old::class
+        is PhoneMessage.Time, is PhoneMessage.Display, is PhoneMessage.Music, is PhoneMessage.Timer, is PhoneMessage.Microphone -> new::class == old::class
         else -> false
     }
 

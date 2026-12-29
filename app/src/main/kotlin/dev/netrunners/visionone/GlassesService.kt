@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -17,8 +18,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import dev.netrunners.visionone.glasses.LinkState
+import dev.netrunners.visionone.session.Microphone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Keeps the link and the microphone alive while the app is not on screen. */
@@ -30,6 +34,10 @@ class GlassesService : LifecycleService() {
         val channel = NotificationChannel(CHANNEL, getString(R.string.channel_link), NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         lifecycleScope.launch {
+            // Android would let the phone sleep in the middle of an answer.
+            graph.controller.working.collect { if (it) awake.acquire(MAX_WORK_MS) else if (awake.isHeld) awake.release() }
+        }
+        lifecycleScope.launch {
             val changes = IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED) }
             broadcasts(changes).collect { graph.controller.sendTime() }
         }
@@ -38,7 +46,7 @@ class GlassesService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         // Android ends the app when a service that was started for the foreground stops before it got there.
-        showInForeground(graph.glasses.state.value, listening = intent?.action == LISTEN || graph.controller.listening.value)
+        showInForeground(graph.glasses.state.value, listening = intent?.action == LISTEN || graph.controller.microphone.value == Microphone.Phone)
         when (intent?.action) {
             DISCONNECT -> {
                 graph.controller.stopWork()
@@ -50,7 +58,8 @@ class GlassesService : LifecycleService() {
         }
         if (updates == null) {
             updates = lifecycleScope.launch {
-                combine(graph.glasses.state, graph.controller.listening, ::Pair).collect { (link, listening) ->
+                val listens = graph.controller.microphone.map { it == Microphone.Phone }.distinctUntilChanged()
+                combine(graph.glasses.state, listens, ::Pair).collect { (link, listening) ->
                     if (link != LinkState.Off || listening) {
                         showInForeground(link, listening)
                     } else {
@@ -63,6 +72,14 @@ class GlassesService : LifecycleService() {
         return START_STICKY
     }
 
+    override fun onDestroy() {
+        if (awake.isHeld) awake.release()
+        super.onDestroy()
+    }
+
+    private val awake by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VisionOne:work").apply { setReferenceCounted(false) }
+    }
     private var updates: Job? = null
 
     private fun showInForeground(link: LinkState, listening: Boolean) {
@@ -99,6 +116,7 @@ class GlassesService : LifecycleService() {
         private const val CHANNEL = "link"
         private const val DISCONNECT = "disconnect"
         private const val LISTEN = "listen"
+        private const val MAX_WORK_MS = 4 * 60 * 60 * 1000L
 
         val CONNECT_PERMISSIONS = listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
 
@@ -128,5 +146,6 @@ fun LinkState.label() = when (this) {
     LinkState.Connecting -> R.string.link_connecting
     LinkState.Pairing -> R.string.link_pairing
     LinkState.PairAgain -> R.string.link_pair_again
+    is LinkState.Updating -> R.string.link_updating
     is LinkState.Connected -> R.string.link_connected
 }

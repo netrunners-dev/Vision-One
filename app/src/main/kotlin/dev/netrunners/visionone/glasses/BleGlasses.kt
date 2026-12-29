@@ -41,6 +41,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Talks to the glasses over Bluetooth LE. Needs the BLUETOOTH_SCAN and BLUETOOTH_CONNECT permissions before [start]. */
 @SuppressLint("MissingPermission")
@@ -61,8 +63,13 @@ class BleGlasses(
 
     private val adapter: BluetoothAdapter? = context.getSystemService(BluetoothManager::class.java).adapter
     private val outbox = Outbox()
-    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val waiting = Channel<Unit>(Channel.CONFLATED)
+    private val programs = Channel<ByteArray>(Channel.CONFLATED)
+    private val inbox = SoundInbox()
     private var job: Job? = null
+
+    override val wakes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override fun sound() = inbox.sound()
 
     override fun start() {
         if (job?.isActive == true || adapter == null) return
@@ -98,7 +105,11 @@ class BleGlasses(
     override fun send(message: PhoneMessage) {
         if (state.value !is LinkState.Connected) return
         outbox.put(message)
-        wake.trySend(Unit)
+        waiting.trySend(Unit)
+    }
+
+    override fun update(program: ByteArray) {
+        if (state.value is LinkState.Connected) programs.trySend(program)
     }
 
     private suspend fun waitForBluetooth() {
@@ -152,6 +163,8 @@ class BleGlasses(
             gatt.subscribe()
 
             outbox.clear()
+            programs.tryReceive()
+            val confirmations = Channel<GlassesMessage.UpdateStatus>(Channel.UNLIMITED)
             val framer = Framer()
             suspend fun write(message: PhoneMessage) = framer.split(message.encode(), mtu - 3).forEach { gatt.write(it) }
 
@@ -161,8 +174,39 @@ class BleGlasses(
                     when (val message = assembler.feed(frame)?.let(GlassesMessage::decode)) {
                         is GlassesMessage.Info -> state.value = LinkState.Connected(message)
                         is GlassesMessage.Status -> state.update { if (it is LinkState.Connected) it.copy(status = message) else it }
+                        GlassesMessage.Wake -> {
+                            inbox.open()
+                            wakes.tryEmit(Unit)
+                        }
+                        is GlassesMessage.UpdateStatus -> confirmations.send(message)
                         null -> Unit
                     }
+                }
+            }
+            suspend fun give(program: ByteArray) {
+                val upload = Upload(program, mtu - 3)
+                state.value = LinkState.Updating(0)
+                gatt.hurry()
+                write(PhoneMessage.Update(program.size))
+                // Their first answer says that they have room for it.
+                var ready = false
+                var silent = 0
+                while (true) {
+                    if (ready) while (true) gatt.write(upload.next() ?: break, Protocol.UPDATE, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+                    val answer = withTimeoutOrNull(3.seconds) { confirmations.receive() }
+                    if (answer == null) {
+                        if (++silent > 5) throw IOException("The glasses stopped answering")
+                        upload.startAgain()
+                        continue
+                    }
+                    silent = 0
+                    when (answer.state) {
+                        GlassesMessage.UpdateStatus.State.Receiving -> ready = true
+                        GlassesMessage.UpdateStatus.State.Failed -> throw IOException("The glasses refused the program")
+                        GlassesMessage.UpdateStatus.State.Done -> throw IOException("The glasses start again with the new program")
+                    }
+                    upload.confirm(answer.offset)
+                    state.value = LinkState.Updating(upload.percent)
                 }
             }
             val writer = launch {
@@ -171,7 +215,12 @@ class BleGlasses(
                 } catch (e: AccessDenied) {
                     throw if (known) PairingLost() else e
                 }
-                for (signal in wake) while (true) write(outbox.take() ?: break)
+                while (true) {
+                    select {
+                        waiting.onReceive { while (true) write(outbox.take() ?: break) }
+                        programs.onReceive { give(it) }
+                    }
+                }
             }
             gatt.awaitLoss()
             reader.cancel()
@@ -223,9 +272,14 @@ class BleGlasses(
         }
 
         suspend fun subscribe() {
-            val tx = characteristic(Protocol.TX)
-            gatt.setCharacteristicNotification(tx, true)
-            val config = tx.getDescriptor(CLIENT_CONFIG) ?: throw IOException("Notifications are missing")
+            subscribe(characteristic(Protocol.TX))
+            // Not in the first programs of the glasses.
+            gatt.getService(Protocol.SERVICE).getCharacteristic(Protocol.SOUND)?.let { subscribe(it) }
+        }
+
+        private suspend fun subscribe(source: BluetoothGattCharacteristic) {
+            gatt.setCharacteristicNotification(source, true)
+            val config = source.getDescriptor(CLIENT_CONFIG) ?: throw IOException("Notifications are missing")
             val on = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
             operation(Operation.Descriptor) {
                 if (Build.VERSION.SDK_INT >= 33) {
@@ -237,18 +291,20 @@ class BleGlasses(
             }
         }
 
-        suspend fun write(frame: ByteArray) {
-            val rx = characteristic(Protocol.RX)
-            val type = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        suspend fun write(frame: ByteArray, to: UUID = Protocol.RX, type: Int = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) {
+            val target = characteristic(to)
             operation(Operation.Write) {
                 if (Build.VERSION.SDK_INT >= 33) {
-                    gatt.writeCharacteristic(rx, frame, type) == BluetoothStatusCodes.SUCCESS
+                    gatt.writeCharacteristic(target, frame, type) == BluetoothStatusCodes.SUCCESS
                 } else {
                     @Suppress("DEPRECATION")
-                    rx.setValue(frame) && gatt.apply { rx.writeType = type }.writeCharacteristic(rx)
+                    target.setValue(frame) && gatt.apply { target.writeType = type }.writeCharacteristic(target)
                 }
             }
         }
+
+        /** Shorter waits between packets, until the connection ends. */
+        fun hurry() = gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
 
         suspend fun awaitLoss(): Nothing = throw lost.await()
 
@@ -291,13 +347,13 @@ class BleGlasses(
             finish(Operation.Write, status)
 
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
-            frames.trySendBlocking(value)
+            if (characteristic.uuid == Protocol.SOUND) inbox.put(value) else frames.trySendBlocking(value)
         }
 
         @Deprecated("Called before Android 13")
         @Suppress("DEPRECATION")
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            frames.trySendBlocking(characteristic.value.copyOf())
+            onCharacteristicChanged(gatt, characteristic, characteristic.value.copyOf())
         }
 
         private fun finish(kind: Operation, status: Int, value: Int = 0) {

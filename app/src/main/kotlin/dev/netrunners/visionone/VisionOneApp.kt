@@ -2,32 +2,60 @@ package dev.netrunners.visionone
 
 import android.app.Activity
 import android.app.Application
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.text.format.DateFormat
 import android.util.Log
 import dev.netrunners.visionone.glasses.LinkState
 import dev.netrunners.visionone.glasses.Preview
+import dev.netrunners.visionone.glasses.Program
+import dev.netrunners.visionone.phone.Association
 import dev.netrunners.visionone.phone.MusicRelay
+import dev.netrunners.visionone.phone.Permissions
+import dev.netrunners.visionone.phone.PhoneActions
+import dev.netrunners.visionone.phone.Reminders
 import dev.netrunners.visionone.protocol.PhoneMessage
 import dev.netrunners.visionone.session.Controller
+import dev.netrunners.visionone.web.Web
 import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class VisionOneApp : Application() {
+    private val parts = lazy { Graph(this) }
+
     /** Lazy, because the AI worker process also creates this class and needs none of it. */
-    val graph by lazy { Graph(this) }
+    val graph by parts
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (parts.isInitialized()) graph.controller.languageChanged()
+    }
 }
+
+private fun phoneLanguages() = Resources.getSystem().configuration.locales.let { list -> List(list.size()) { list[it].language } }
 
 /** The parts of the app that live as long as its process. */
 class Graph(app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val settings = SettingsStore(app.settingsFile, scope)
+    val settings = SettingsStore(app.settingsFile, scope, homeLanguage(phoneLanguages(), TimeZone.getDefault().id))
     val preview = Preview()
     val glasses = createGlasses(app, scope, settings)
-    val controller = Controller(
-        scope, glasses, createEngine(app), settings, ::createMicrophone, preview::send,
+    val permissions = Permissions(app)
+    val association = Association(app)
+    val reminders = Reminders(app, scope) { controller.notification("", app.getString(R.string.reminder), it.what) }
+    private val web = Web()
+    val phone = PhoneActions(app, scope, settings, permissions, association, reminders, web) { music }
+    val controller: Controller = Controller(
+        scope, glasses, createEngine(app), settings, phone, web, ::createMicrophone, preview::send,
         time = {
             val now = System.currentTimeMillis()
             PhoneMessage.Time(now / 1000, TimeZone.getDefault().getOffset(now) / 60_000, DateFormat.is24HourFormat(app))
@@ -35,7 +63,15 @@ class Graph(app: Application) {
         serbian = { app.resources.configuration.locales[0].language == "sr" },
         log = { Log.w("VisionOne", it) },
     )
-    val music = MusicRelay(app, controller)
+    val music: MusicRelay = MusicRelay(app, controller)
+
+    /** A newer program for the connected glasses, when the app has one. */
+    val newProgram: StateFlow<Program?> = glasses.state
+        .map { (it as? LinkState.Connected)?.info }
+        .distinctUntilChanged()
+        .map { info -> info?.let { Program.forBoard(it.board, app.assets) }?.takeIf { it.replaces(info) } }
+        .flowOn(Dispatchers.IO)
+        .stateIn(scope, SharingStarted.Eagerly, null)
 
     init {
         scope.launch {

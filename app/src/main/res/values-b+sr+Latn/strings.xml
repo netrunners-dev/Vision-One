@@ -7,6 +7,8 @@
     <string name="link_pairing">Unesi kod sa naočara</string>
     <string name="link_pair_again">Ukloni Vision One u Bluetooth podešavanjima, pa poveži ponovo</string>
     <string name="link_connected">Povezano</string>
+    <string name="link_updating">Ažuriram naočare…</string>
+    <string name="pair_again">Upari ponovo</string>
     <string name="connect">Poveži</string>
     <string name="disconnect">Prekini</string>
     <string name="battery">%d%%</string>
@@ -15,10 +17,20 @@
     <string name="mode_assistant">Asistent</string>
     <string name="mode_music">Muzika</string>
     <string name="preview">Slika na naočarama</string>
-    <string name="home">Početna</string>
-    <string name="creators">Kreatori</string>
+    <string name="back">Nazad</string>
     <string name="settings">Podešavanja</string>
-    <string name="made_by">Ovu aplikaciju razvija:</string>
+    <string name="made_by">Prave je</string>
+
+    <string name="glasses">Naočare</string>
+    <string name="wake_word">Reč za buđenje</string>
+    <string name="wake_word_off">Bez reči</string>
+    <string name="wake_word_hint">Reci „%s“, pa pitaj. Dok je ne čuju, naočare ne šalju zvuk.</string>
+    <string name="glasses_microphone">Slušaj preko naočara</string>
+    <string name="glasses_microphone_hint">Radi i dok je telefon u džepu</string>
+    <string name="while_locked">Komande dok je telefon zaključan</string>
+    <string name="while_locked_hint">Za alarme i otvaranje aplikacija. Android jednom pita da li naočare pripadaju ovoj aplikaciji.</string>
+    <string name="new_program">Stigla je nova verzija za naočare</string>
+    <string name="update">Ažuriraj</string>
 
     <string name="timer">Tajmer</string>
     <string name="timer_minutes">%d min</string>
@@ -46,9 +58,17 @@
     <string name="assistant_hint">Pitaj glasom ili tekstom. Probaj „tajmer 5 minuta“.</string>
     <string name="listening">Slušam…</string>
     <string name="thinking">Razmišljam…</string>
-    <string name="i_speak">Ja govorim</string>
+    <string name="searching">Tražim: %s</string>
+    <string name="calling">Zovem: %s</string>
+    <string name="reminder">Podsetnik</string>
+    <string name="reminders">Podsetnici</string>
+    <string name="delete">Obriši</string>
 
     <string name="music_hint">Pusti pesmu u bilo kom plejeru i pojaviće se na naočarama.</string>
+    <string name="music_play">Pusti</string>
+    <string name="music_pause">Pauziraj</string>
+    <string name="music_next">Sledeća pesma</string>
+    <string name="music_previous">Prethodna pesma</string>
 
     <string name="downloading">Preuzimam %1$s: %2$d%%</string>
     <string name="loading">Učitavam %s…</string>
@@ -67,11 +87,64 @@
     <string name="rotate">Naopako</string>
     <string name="ai">AI na telefonu</string>
     <string name="ai_hint">Koristi %s. Govor ne napušta telefon. Modeli se preuzimaju jednom.</string>
+    <string name="models_hint">Veći modeli bolje razumeju, ali traže jači telefon.</string>
     <string name="speech_model">Govor</string>
     <string name="assistant_model">Asistent</string>
     <string name="megabytes">%d MB</string>
     <string name="cyrillic">Srpski na ćirilici</string>
+    <string name="internet">Internet</string>
+    <string name="internet_hint">Nalazi činjenice i vremensku prognozu. Šalju se samo reči za pretragu, Vikipediji i Open-Meteo servisu.</string>
+    <string name="city">Grad za prognozu</string>
+    <string name="search_key">Tavily ključ</string>
+    <string name="search_key_hint">Nije obavezno. Sa besplatnim ključem sa tavily.com asistent pretražuje ceo internet umesto Vikipedije.</string>
+    <string name="about">O aplikaciji</string>
     <string name="app_version">Aplikacija</string>
     <string name="firmware_version">Naočare</string>
     <string name="forget">Zaboravi</string>
+
+    <string-array name="examples">
+        <item>Kakvo je vreme?</item>
+        <item>Probudi me u 7</item>
+        <item>Podseti me u 18 da kupim hleb</item>
+        <item>Ko je gradonačelnik Niša?</item>
+    </string-array>
+
+    <string name="reply_timer">Tajmer je pokrenut: %s.</string>
+    <string name="reply_alarm">Alarm je navijen za %s.</string>
+    <string name="reply_when_alarm">Za koliko sati?</string>
+    <string name="reply_when_reminder">Kada da te podsetim?</string>
+    <string name="reply_reminder">Podsetnik je postavljen: %s.</string>
+    <string name="reply_call">Zovem: %s.</string>
+    <string name="reply_message">Poruka čeka na telefonu, samo je pošalji: %s.</string>
+    <string name="reply_which">Koga tačno?</string>
+    <string name="reply_no_contact">U kontaktima ne nalazim „%s“.</string>
+    <string name="reply_allow_contacts">Prvo otvori aplikaciju i dozvoli kontakte i pozive.</string>
+    <string name="reply_play">Muzika svira.</string>
+    <string name="reply_pause">Muzika je pauzirana.</string>
+    <string name="reply_open">Otvaram: %s.</string>
+    <string name="reply_no_app">Ne nalazim aplikaciju „%s“.</string>
+    <string name="reply_no_app_for_this">Nijedna aplikacija na telefonu ne može ovo da uradi.</string>
+    <string name="reply_open_app">Prvo otvori aplikaciju na telefonu, pa pitaj ponovo.</string>
+    <string name="reply_show">Važi.</string>
+    <string name="reply_no_internet">Nema interneta.</string>
+    <string name="reply_no_place">Ne znam mesto „%s“.</string>
+    <string name="reply_no_forecast">Prognozu imam samo za sedam dana unapred.</string>
+    <string name="weather_now">%1$s: %2$d°, %3$s, oseća se kao %4$d°.</string>
+    <string name="weather_day">%1$s, od %2$d° do %3$d°, šansa za padavine %4$d%%.</string>
+    <string-array name="sky">
+        <item>vedro</item>
+        <item>pretežno vedro</item>
+        <item>delimično oblačno</item>
+        <item>oblačno</item>
+        <item>magla</item>
+        <item>sipi kiša</item>
+        <item>kiša</item>
+        <item>sneg</item>
+        <item>pljuskovi</item>
+        <item>snežni pljuskovi</item>
+        <item>grmljavina</item>
+    </string-array>
+    <string name="today">danas</string>
+    <string name="tomorrow">sutra</string>
+    <string name="day_at_time">%1$s u %2$s</string>
 </resources>

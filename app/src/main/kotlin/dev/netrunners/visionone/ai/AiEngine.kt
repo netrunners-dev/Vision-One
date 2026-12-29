@@ -43,8 +43,11 @@ interface AiEngine {
     fun transcribe(audio: Flow<ByteArray>, language: Language, model: String?): Flow<Heard>
     suspend fun translate(text: String, from: Language, to: Language): String
 
-    /** Streams the answer to the last of [turns] in pieces. The conversation is in [language]. */
-    fun answer(turns: List<Turn>, language: Language, model: String?): Flow<String>
+    /**
+     * Streams the answer to the last of [turns] in pieces. The conversation is in [language].
+     * [lookup] returns facts from the internet for a few English search words, or null when there are none.
+     */
+    fun answer(turns: List<Turn>, language: Language, model: String?, lookup: (suspend (words: String) -> String?)?): Flow<String>
 
     /** Frees the memory of all loaded models. */
     suspend fun release()

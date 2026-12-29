@@ -37,11 +37,36 @@ data class Settings(
     /** Ids from the AI engine. Null means its default. */
     val speechModel: String? = null,
     val assistantModel: String? = null,
-)
+    /** Whether the assistant may look things up. */
+    val internet: Boolean = true,
+    /** Where the user lives, for the weather. Empty means the city of the phone's time zone. */
+    val city: String = "",
+    /** The user's own key for a search of the whole internet. Without one it is Wikipedia. */
+    val searchKey: String = "",
+    /** One of the words that the glasses know. Null means their first one. */
+    val wakeWord: String? = null,
+    /** Whether to listen through the glasses when they have a microphone. */
+    val glassesMicrophone: Boolean = true,
+) {
+    companion object {
+        const val NO_WAKE_WORD = ""
+    }
+}
 
-class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineScope) {
+/**
+ * Serbian for everyone who has it on the phone, or lives where it is spoken. Many people there keep their phone in English.
+ * [languages] are the codes of the phone's languages.
+ */
+fun homeLanguage(languages: List<String>, timeZone: String): Language {
+    val serbian = languages.any { it in setOf("sr", "bs", "hr", "cnr") } || timeZone in setOf("Europe/Belgrade", "Europe/Podgorica", "Europe/Sarajevo")
+    return if (serbian) Language.Serbian else Language.English
+}
+
+/** Until the user changes it, the assistant hears the [home] language, and the others speak the other one. */
+class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineScope, home: Language = Language.Serbian) {
+    private val initial = Settings(spoken = Language.entries.first { it != home }, spokenByUser = home)
     private val saved = store.data.map(::read)
-    val settings: StateFlow<Settings> = saved.stateIn(scope, SharingStarted.Eagerly, Settings())
+    val settings: StateFlow<Settings> = saved.stateIn(scope, SharingStarted.Eagerly, initial)
 
     /** The saved settings, also right after the app started. */
     suspend fun current(): Settings = saved.first()
@@ -50,7 +75,7 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
         store.edit { write(it, change(read(it))) }
     }
 
-    private fun read(p: Preferences) = Settings().let { default ->
+    private fun read(p: Preferences) = initial.let { default ->
         Settings(
             address = p[ADDRESS],
             brightness = p[BRIGHTNESS] ?: default.brightness,
@@ -66,6 +91,11 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
             cyrillic = p[CYRILLIC] ?: default.cyrillic,
             speechModel = p[SPEECH_MODEL],
             assistantModel = p[ASSISTANT_MODEL],
+            internet = p[INTERNET] ?: default.internet,
+            city = p[CITY] ?: default.city,
+            searchKey = p[SEARCH_KEY] ?: default.searchKey,
+            wakeWord = p[WAKE_WORD],
+            glassesMicrophone = p[GLASSES_MICROPHONE] ?: default.glassesMicrophone,
         )
     }
 
@@ -85,6 +115,11 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
         set(CYRILLIC, s.cyrillic)
         set(SPEECH_MODEL, s.speechModel)
         set(ASSISTANT_MODEL, s.assistantModel)
+        set(INTERNET, s.internet)
+        set(CITY, s.city)
+        set(SEARCH_KEY, s.searchKey)
+        set(WAKE_WORD, s.wakeWord)
+        set(GLASSES_MICROPHONE, s.glassesMicrophone)
     }
 
     private companion object {
@@ -102,6 +137,11 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
         val CYRILLIC = booleanPreferencesKey("cyrillic")
         val SPEECH_MODEL = stringPreferencesKey("speech_model")
         val ASSISTANT_MODEL = stringPreferencesKey("assistant_model")
+        val INTERNET = booleanPreferencesKey("internet")
+        val CITY = stringPreferencesKey("city")
+        val SEARCH_KEY = stringPreferencesKey("search_key")
+        val WAKE_WORD = stringPreferencesKey("wake_word")
+        val GLASSES_MICROPHONE = booleanPreferencesKey("glasses_microphone")
     }
 }
 

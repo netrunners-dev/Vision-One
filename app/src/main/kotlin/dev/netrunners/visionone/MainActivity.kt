@@ -18,7 +18,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        val graph = (application as VisionOneApp).graph
+        graph.permissions.visible = true
         // Reconnects to glasses that were paired before. The first connection waits for the user.
-        (application as VisionOneApp).graph.reconnect(this)
+        graph.reconnect(this)
+    }
+
+    override fun onStop() {
+        (application as VisionOneApp).graph.permissions.visible = false
+        super.onStop()
     }
 }

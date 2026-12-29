@@ -56,8 +56,35 @@ val serbianForCyrillicPhones = tasks.register<SerbianForCyrillicPhones>("serbian
     source = layout.projectDirectory.file("src/main/res/values-b+sr+Latn/strings.xml")
 }
 
+/** The app can update the glasses with the programs that were built before it, see ../firmware. */
+abstract class GlassesPrograms : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val builds: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        output.get().asFile.deleteRecursively()
+        for (program in builds.files.filter { it.exists() }) {
+            // The numbers of the boards are in docs/protocol.md.
+            val board = if (program.parentFile.name == "c3") 1 else 2
+            program.copyTo(output.file("glasses/$board.bin").get().asFile)
+        }
+    }
+}
+
+val glassesPrograms = tasks.register<GlassesPrograms>("glassesPrograms") {
+    builds.from(listOf("c3", "s3").map { "../firmware/.pio/build/$it/firmware.bin" })
+}
+
 androidComponents {
-    onVariants { it.sources.res?.addGeneratedSourceDirectory(serbianForCyrillicPhones, SerbianForCyrillicPhones::output) }
+    onVariants {
+        it.sources.res?.addGeneratedSourceDirectory(serbianForCyrillicPhones, SerbianForCyrillicPhones::output)
+        it.sources.assets?.addGeneratedSourceDirectory(glassesPrograms, GlassesPrograms::output)
+    }
 }
 
 dependencies {

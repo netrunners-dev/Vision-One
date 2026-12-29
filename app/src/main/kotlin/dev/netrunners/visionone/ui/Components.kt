@@ -5,99 +5,107 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import dev.netrunners.visionone.R
 import dev.netrunners.visionone.ai.Language
-import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 /** Lets scrolling content dissolve at its edges instead of being cut off. */
-fun Modifier.fadingEdges(top: Dp = 16.dp, bottom: Dp = 28.dp) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+fun Modifier.fadingEdges(top: Dp = 12.dp, bottom: Dp = 12.dp) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
     drawContent()
     val (upper, lower) = top.toPx() to bottom.toPx()
     val clear = Color.Transparent
-    drawRect(Brush.verticalGradient(listOf(clear, Ink), 0f, upper), size = Size(size.width, upper), blendMode = BlendMode.DstIn)
-    drawRect(
-        Brush.verticalGradient(listOf(Ink, clear), size.height - lower, size.height),
+    if (upper > 0) drawRect(Brush.verticalGradient(listOf(clear, Black), 0f, upper), size = Size(size.width, upper), blendMode = BlendMode.DstIn)
+    if (lower > 0) drawRect(
+        Brush.verticalGradient(listOf(Black, clear), size.height - lower, size.height),
         Offset(0f, size.height - lower), Size(size.width, lower), blendMode = BlendMode.DstIn,
     )
 }
 
+/** The words on a color of the brand. */
+private fun on(color: Color) = if (color == White) Ink else White
+
+/** One card of the mosaic. Everything on it takes the color that can be read there. */
 @Composable
-fun Glyph(@DrawableRes icon: Int, description: String?, modifier: Modifier = Modifier, tint: Color = White) =
+fun Tile(
+    modifier: Modifier = Modifier, color: Color = Ink, padding: Dp = Space.Tile,
+    arrangement: Arrangement.Vertical = Arrangement.Top, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+) = CompositionLocalProvider(LocalContentColor provides on(color)) {
+    Column(
+        modifier.clip(TileShape).background(color).then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)).padding(padding),
+        arrangement,
+        content = content,
+    )
+}
+
+@Composable
+fun Glyph(@DrawableRes icon: Int, description: String?, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) =
     Icon(painterResource(icon), description, modifier, tint)
 
-/** The big red word at the top of a page. It fills the width, like the logo. */
-@Composable
-fun PageTitle(text: String) = Text(
-    text,
-    Modifier.fillMaxWidth().padding(top = 24.dp).semantics { heading() },
-    color = Red,
-    autoSize = TextAutoSize.StepBased(24.sp, 70.sp, 1.sp),
-    softWrap = false,
-    maxLines = 1,
-    style = MaterialTheme.typography.displayLarge,
-)
-
-/** One line of the brand font. It gets smaller when it has no room, for example with large text on the phone. */
+/** One line that gets smaller when it has no room, for example with large text on the phone. */
 @Composable
 fun FitText(
     text: String, modifier: Modifier = Modifier, color: Color = LocalContentColor.current,
@@ -107,146 +115,115 @@ fun FitText(
     textAlign = textAlign, softWrap = false, maxLines = 1, style = style,
 )
 
+/** A title in the brand font. One that is too long runs around after a pause and fades out at the sides, as on the glasses. */
 @Composable
-fun Label(text: String, modifier: Modifier = Modifier, color: Color = Red, style: TextStyle = MaterialTheme.typography.titleMedium) =
-    Text(text, modifier.semantics { heading() }, color = color, style = style)
+fun RunningTitle(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.headlineSmall) = BoxWithConstraints(modifier) {
+    val color = LocalContentColor.current
+    val title = rememberTextMeasurer().measure(text, style, softWrap = false, maxLines = 1)
+    val width = constraints.maxWidth
+    val (gap, fade) = with(LocalDensity.current) { 40.dp.toPx() to 24.dp.toPx() }
+    val shift = remember(text, width) { Animatable(0f) }
+    LaunchedEffect(shift) {
+        val way = title.size.width + gap
+        while (title.size.width > width) {
+            delay(1500)
+            shift.animateTo(way, tween((way / gap * 900).toInt(), easing = LinearEasing))
+            shift.snapTo(0f)
+        }
+    }
+    val height = with(LocalDensity.current) { title.size.height.toDp() }
+    Canvas(Modifier.fillMaxWidth().height(height).clipToBounds().semantics { contentDescription = text }.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        drawText(title, color, Offset(-shift.value, 0f))
+        if (title.size.width <= width) return@Canvas
+        drawText(title, color, Offset(title.size.width + gap - shift.value, 0f))
+        val clear = Color.Transparent
+        drawRect(Brush.horizontalGradient(listOf(Black, clear), size.width - fade, size.width), blendMode = BlendMode.DstIn)
+        // While it waits, nothing is cut off on this side.
+        if (shift.value > 0) drawRect(Brush.horizontalGradient(listOf(clear, Black), 0f, fade), blendMode = BlendMode.DstIn)
+    }
+}
 
 @Composable
-fun Hint(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+fun Label(text: String, modifier: Modifier = Modifier, color: Color = Red) =
+    FitText(text, modifier.semantics { heading() }, color, MaterialTheme.typography.titleMedium)
 
+/** Smaller words of the phone's font, in a lighter shade of the color around them. */
 @Composable
-fun Panel(modifier: Modifier = Modifier, spacing: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) = Column(
-    modifier.fillMaxWidth().clip(CardShape).background(Ink).padding(horizontal = 22.dp, vertical = 20.dp),
-    verticalArrangement = Arrangement.spacedBy(spacing),
-    content = content,
+fun Hint(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) = Text(
+    text, modifier, LocalContentColor.current.copy(alpha = 0.65f),
+    overflow = TextOverflow.Ellipsis, maxLines = maxLines, style = MaterialTheme.typography.bodyMedium,
 )
 
-/** Dark words on a white pill, for things to read rather than press. */
 @Composable
-fun WhiteSign(text: String) = FitText(
-    text, Modifier.fillMaxWidth().background(White, CircleShape).padding(horizontal = 10.dp, vertical = 13.dp),
-    Ink, MaterialTheme.typography.titleSmall, TextAlign.Center,
-)
+fun BlockButton(
+    text: String, modifier: Modifier = Modifier, color: Color = Red, @DrawableRes icon: Int? = null,
+    style: TextStyle = MaterialTheme.typography.labelLarge, onClick: () -> Unit,
+) = Row(
+    modifier.heightIn(min = 44.dp).clip(KeyShape).background(color).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
+    Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+    Alignment.CenterVertically,
+) {
+    if (icon != null) Glyph(icon, null, Modifier.size(20.dp), if (color == White) Red else White)
+    FitText(text, color = on(color), style = style)
+}
+
+/** A square button with a sign on it. */
+@Composable
+fun Key(
+    @DrawableRes icon: Int, description: String, modifier: Modifier = Modifier, color: Color = Ink,
+    tint: Color = on(color), size: Dp = 48.dp, onClick: () -> Unit,
+) = Box(
+    modifier.size(size).clip(KeyShape).background(color).clickable(role = Role.Button, onClick = onClick), Alignment.Center,
+) { Glyph(icon, description, Modifier.size(size * 0.42f), tint) }
 
 /** One of a few choices. The chosen one is white. */
 @Composable
-fun Choice(text: String, selected: Boolean, modifier: Modifier = Modifier, onSelect: () -> Unit) = Box(
+fun Choice(text: String, selected: Boolean, modifier: Modifier = Modifier, rest: Color = Black, onSelect: () -> Unit) = Box(
     modifier
         .heightIn(min = 44.dp)
-        .clip(CircleShape)
-        .background(if (selected) White else Color.Transparent)
-        .border(2.dp, if (selected) White else MaterialTheme.colorScheme.outline, CircleShape)
+        .clip(KeyShape)
+        .background(if (selected) White else rest)
         .selectable(selected, role = Role.RadioButton, onClick = onSelect)
-        .padding(horizontal = 10.dp),
+        .padding(horizontal = 12.dp),
     Alignment.Center,
-) {
-    FitText(text, color = if (selected) Ink else White, style = MaterialTheme.typography.titleSmall)
-}
+) { FitText(text, color = if (selected) Ink else White, style = MaterialTheme.typography.titleSmall) }
 
-/** A white dot with a red heart, and what it stands for. */
 @Composable
 fun RadioRow(text: String, selected: Boolean, hint: String, onSelect: () -> Unit) = Row(
-    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).selectable(selected, role = Role.RadioButton, onClick = onSelect),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(14.dp),
+    Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = onSelect),
+    Arrangement.spacedBy(14.dp),
+    Alignment.CenterVertically,
 ) {
-    Box(Modifier.size(25.dp).background(White, CircleShape), Alignment.Center) {
-        if (selected) Box(Modifier.size(15.dp).background(Red, CircleShape))
+    Box(Modifier.size(22.dp).background(if (selected) White else MaterialTheme.colorScheme.outline, DotShape), Alignment.Center) {
+        Box(Modifier.size(if (selected) 10.dp else 16.dp).background(if (selected) Red else Ink))
     }
-    Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+    Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
     Hint(hint)
 }
 
 @Composable
 fun SwitchRow(title: String, checked: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) = Row(
-    Modifier
-        .fillMaxWidth()
-        .heightIn(min = 48.dp)
-        .clip(RoundedCornerShape(12.dp))
-        .toggleable(checked, role = Role.Switch, onValueChange = onChange),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(16.dp),
+    Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
+    Arrangement.spacedBy(16.dp),
+    Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         if (hint != null) Hint(hint)
     }
-    Toggle(checked, null)
+    Toggle(checked)
 }
 
-@Composable
-fun Toggle(checked: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) = Switch(
-    checked, onChange, modifier,
-    colors = SwitchDefaults.colors(
-        checkedThumbColor = White,
-        checkedTrackColor = Red,
-        uncheckedThumbColor = White,
-        uncheckedTrackColor = White.copy(alpha = 0.25f),
-        uncheckedBorderColor = Color.Transparent,
-    ),
-)
+private val DotShape = BlockShape(2.dp, 1)
 
-/** Progress in blocks, like the letters of the logo. Without a value the blocks run along. */
+/** Only the picture of a switch. The row around it takes the touch. */
 @Composable
-fun BlockBar(progress: Float?, modifier: Modifier = Modifier) {
-    val step = if (progress == null) ticks(90) else 0
-    Canvas(
-        modifier.fillMaxWidth().height(10.dp).semantics {
-            progressBarRangeInfo = if (progress == null) ProgressBarRangeInfo.Indeterminate else ProgressBarRangeInfo(progress, 0f..1f)
-        },
-    ) {
-        val gap = 3.dp.toPx()
-        val count = ((size.width + gap) / (size.height + gap)).toInt().coerceAtLeast(1)
-        val each = (size.width + gap) / count
-        val lit = ((progress ?: 0f) * count).roundToInt()
-        for (i in 0 until count) {
-            val on = if (progress == null) (i - step).mod(count) < 4 else i < lit
-            drawRect(if (on) Red else White.copy(alpha = 0.16f), Offset(i * each, 0f), Size(each - gap, size.height))
-        }
+fun Toggle(checked: Boolean, modifier: Modifier = Modifier) {
+    val place by animateFloatAsState(if (checked) 1f else 0f, label = "place")
+    val back by animateColorAsState(if (checked) Red else MaterialTheme.colorScheme.outline, label = "back")
+    Box(modifier.size(50.dp, 28.dp).background(back, KeyShape).padding(5.dp)) {
+        Box(Modifier.offset { IntOffset((22.dp.toPx() * place).toInt(), 0) }.size(18.dp).background(White, DotShape))
     }
-}
-
-/** Columns of blocks that move with the sound. The height decides how many blocks fit on top of each other. */
-@Composable
-fun Equalizer(moving: Boolean, columns: Int, modifier: Modifier = Modifier) {
-    val step = if (moving) ticks(110) else 0
-    Canvas(modifier) {
-        val gap = 3.dp.toPx()
-        val block = (size.width + gap) / columns - gap
-        val rows = ((size.height + gap) / (block + gap)).toInt().coerceAtLeast(1)
-        for (x in 0 until columns) {
-            val swing = (sin(step * 0.9f + x * 1.7f) + sin(step * 0.53f + x * 2.9f) + 2) / 4
-            val height = if (moving) 1 + (swing * (rows - 1)).roundToInt() else 1
-            for (y in 0 until height) {
-                drawRect(Red, Offset(x * (block + gap), size.height - (y + 1) * (block + gap) + gap), Size(block, block))
-            }
-        }
-    }
-}
-
-/** Counts up while on screen. */
-@Composable
-private fun ticks(every: Long): Int {
-    var count by remember { mutableIntStateOf(0) }
-    LaunchedEffect(every) {
-        while (true) {
-            delay(every)
-            count++
-        }
-    }
-    return count
-}
-
-@Composable
-fun Battery(percent: Int?, color: Color, modifier: Modifier = Modifier) = Canvas(modifier.size(38.dp, 19.dp)) {
-    val line = 3.dp.toPx()
-    drawRoundRect(color, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), CornerRadius(size.height), Stroke(line))
-    if (percent == null) return@Canvas
-    val inset = line * 1.7f
-    val height = size.height - 2 * inset
-    val width = height + (size.width - 2 * inset - height) * percent.coerceIn(0, 100) / 100
-    drawRoundRect(if (percent <= 15) Red else color, Offset(inset, inset), Size(width, height), CornerRadius(height))
 }
 
 @Composable

@@ -14,6 +14,8 @@ object Protocol {
     val SERVICE: UUID = UUID.fromString("7a1e0001-5b0c-4f7e-9d3a-56495349304e")
     val RX: UUID = UUID.fromString("7a1e0002-5b0c-4f7e-9d3a-56495349304e")
     val TX: UUID = UUID.fromString("7a1e0003-5b0c-4f7e-9d3a-56495349304e")
+    val SOUND: UUID = UUID.fromString("7a1e0004-5b0c-4f7e-9d3a-56495349304e")
+    val UPDATE: UUID = UUID.fromString("7a1e0005-5b0c-4f7e-9d3a-56495349304e")
 }
 
 enum class Mode { Clock, Captions, Assistant, Music }
@@ -33,6 +35,12 @@ sealed interface PhoneMessage {
     data class Music(val playing: Boolean, val position: Int, val duration: Int, val artist: String, val title: String) : PhoneMessage
     data class Timer(val seconds: Long, val label: String = "") : PhoneMessage
 
+    /** What the microphone of the glasses is for. [word] is the place of the wake word among those of the glasses. */
+    data class Microphone(val send: Boolean, val wake: Boolean, val word: Int) : PhoneMessage
+
+    /** A new program for the glasses of this many bytes follows. */
+    data class Update(val size: Int) : PhoneMessage
+
     fun encode(): ByteArray = when (this) {
         Hello -> Body(0x01).u8(Protocol.VERSION)
         is Time -> Body(0x02).u32(unixSeconds).u16(offsetMinutes).u8(if (is24Hour) 1 else 0)
@@ -43,6 +51,8 @@ sealed interface PhoneMessage {
         is Notification -> Body(0x12).u8(seconds.coerceIn(0, 255)).str8(app).str8(title).text(body)
         is Music -> Body(0x13).u8(if (playing) 1 else 0).u16(position.coerceIn(0, 0xFFFF)).u16(duration.coerceIn(0, 0xFFFF)).str8(artist).text(title)
         is Timer -> Body(0x14).u32(seconds).text(label)
+        is Microphone -> Body(0x05).u8(flags(send, wake)).u8(word)
+        is Update -> Body(0x20).u32(size.toLong())
     }.bytes()
 }
 
@@ -55,15 +65,27 @@ sealed interface GlassesMessage {
         val height: Int,
         val capabilities: Int,
         val firmware: String,
+        /** Differs between any two programs, also when they have the same version. */
+        val build: Long = 0,
+        val wakeWords: List<String> = emptyList(),
     ) : GlassesMessage {
         val hasBattery get() = capabilities and 1 != 0
         val hasBacklight get() = capabilities and 2 != 0
         val hasMicrophone get() = capabilities and 4 != 0
         val hasMotion get() = capabilities and 8 != 0
+        val canUpdate get() = capabilities and 16 != 0
     }
 
     /** Null means the glasses do not know. */
     data class Status(val batteryPercent: Int?, val batteryMillivolts: Int?) : GlassesMessage
+
+    /** The wake word was heard. The glasses are sending sound from now on. */
+    data object Wake : GlassesMessage
+
+    /** The glasses have everything before [offset] of a new program. */
+    data class UpdateStatus(val state: State, val offset: Int) : GlassesMessage {
+        enum class State { Receiving, Done, Failed }
+    }
 
     companion object {
         /** Returns null for unknown or malformed messages. */
@@ -72,8 +94,15 @@ sealed interface GlassesMessage {
             val r = Reader(message, 1)
             return try {
                 when (message[0].toInt() and 0xFF) {
-                    0x81 -> Info(r.u8(), r.u8(), r.u8(), r.u8(), r.u16(), r.str8())
+                    0x81 -> Info(
+                        r.u8(), r.u8(), r.u8(), r.u8(), r.u16(), r.str8(),
+                        // Older programs end here.
+                        build = if (r.atEnd) 0 else r.u32(),
+                        wakeWords = if (r.atEnd) emptyList() else r.str8().split('\n').filter { it.isNotEmpty() },
+                    )
                     0x82 -> Status(r.u8().takeIf { it <= 100 }, r.u16().takeIf { it > 0 })
+                    0x83 -> Wake
+                    0x84 -> UpdateStatus(UpdateStatus.State.entries.getOrElse(r.u8()) { UpdateStatus.State.Failed }, r.u32().toInt())
                     else -> null
                 }
             } catch (_: IndexOutOfBoundsException) {
@@ -164,8 +193,11 @@ private class Body(type: Int) {
 }
 
 private class Reader(private val data: ByteArray, private var at: Int) {
+    val atEnd get() = at >= data.size
+
     fun u8() = data[at++].toInt() and 0xFF
     fun u16() = u8() or (u8() shl 8)
+    fun u32() = u16().toLong() or (u16().toLong() shl 16)
     fun str8(): String {
         val size = u8()
         if (at + size > data.size) throw IndexOutOfBoundsException()

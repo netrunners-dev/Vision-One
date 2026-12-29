@@ -51,10 +51,10 @@ class OutboxTest {
     @Test
     fun repeatedNotificationsAreShownOnce() {
         val filter = RepeatFilter()
-        assertTrue(filter.isNew("a", "Ana: Hej"))
-        assertFalse(filter.isNew("a", "Ana: Hej"))
-        assertTrue(filter.isNew("a", "Ana: Stižem"))
+        assertTrue(filter.isNew("a", "Nikola Ranđelović: Hej"))
+        assertFalse(filter.isNew("a", "Nikola Ranđelović: Hej"))
+        assertTrue(filter.isNew("a", "Nikola Ranđelović: Stižem"))
         filter.forget("a")
-        assertTrue(filter.isNew("a", "Ana: Stižem"))
+        assertTrue(filter.isNew("a", "Nikola Ranđelović: Stižem"))
     }
 }

@@ -1,5 +1,6 @@
 package dev.netrunners.visionone.ai
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.os.Build
@@ -20,7 +21,10 @@ import io.tether.qvac.sdk.models
 import io.tether.qvac.sdk.run
 import io.tether.qvac.sdk.speech
 import io.tether.qvac.sdk.translation
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Collections
+import java.util.Locale
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +46,10 @@ class QvacEngine(private val context: Context) : AiEngine {
     override val activity = MutableStateFlow<EngineActivity>(EngineActivity.Idle)
 
     private val speech = listOf(Models.WHISPER_SMALL_Q8_0 to "Whisper Small", Models.WHISPER_BASE_Q8_0 to "Whisper Base")
-    private val assistant = listOf(Models.QWEN3_5_2B_MULTIMODAL_Q4_K_M to "Qwen3.5 2B", Models.QWEN3_1_7B_INST_Q4 to "Qwen3 1.7B")
+
+    /** Gemma gets more answers right, but takes almost 5 GB while it works. The first one is used until the user picks another. */
+    private val assistant = listOf(Models.GEMMA4_2B_MULTIMODAL_Q4_K_M to "Gemma 4 E2B", Models.QWEN3_5_2B_MULTIMODAL_Q4_K_M to "Qwen3.5 2B")
+        .let { if (memory() > MEMORY_FOR_GEMMA) it else it.reversed() }
     override val speechModels = speech.map(::option)
     override val assistantModels = assistant.map(::option)
 
@@ -77,8 +84,7 @@ class QvacEngine(private val context: Context) : AiEngine {
     override suspend fun translate(text: String, from: Language, to: Language): String {
         val fromEnglish = from == Language.English
         val model = if (fromEnglish) Models.BERGAMOT_EN_SR else Models.BERGAMOT_SR_EN
-        // The model reads both scripts, but in Latin it turns Novi Sad into New York.
-        val source = if (from == Language.Serbian) text.toCyrillic() else text
+        val source = if (from == Language.Serbian) text.forTranslation() else text
         translations[source]?.let { return it }
         val config = buildJsonObject {
             put("engine", "Bergamot")
@@ -91,7 +97,7 @@ class QvacEngine(private val context: Context) : AiEngine {
             val id = load(if (fromEnglish) Purpose.FromEnglish else Purpose.ToEnglish, model to "Bergamot", model.name, config)
             // The direction is part of the loaded model. Passing it here again is an error.
             connected().translation.run(modelId = id, text = source, modelType = model.engine, stream = false).text().trim()
-                .also { translations[source] = it }
+                .let { if (fromEnglish) it.withNamesFrom(text) else it }.also { translations[source] = it }
         } catch (e: Exception) {
             throw recover(e)
         }
@@ -101,29 +107,53 @@ class QvacEngine(private val context: Context) : AiEngine {
      * Models that fit on a phone hardly know Serbian, but answer well in English. So a Serbian conversation
      * is translated on the way in, and the answer on the way out, one sentence at a time.
      */
-    override fun answer(turns: List<Turn>, language: Language, model: String?): Flow<String> {
-        if (language == Language.English) return complete(turns, model)
+    override fun answer(turns: List<Turn>, language: Language, model: String?, lookup: (suspend (String) -> String?)?): Flow<String> {
+        if (language == Language.English) return complete(turns, model, lookup)
         return flow {
             val english = turns.map { it.copy(text = translate(it.text, language, Language.English)) }
-            complete(english, model).sentences().collect { emit(translate(it, Language.English, language) + " ") }
+            complete(english, model, lookup).sentences().collect { emit(translate(it, Language.English, language) + " ") }
         }
     }
 
-    private fun complete(turns: List<Turn>, model: String?): Flow<String> = flow {
+    /**
+     * A model of this size makes facts up, and does not notice when it should look something up. So it first only writes
+     * what to search for, and then answers with what was found.
+     */
+    private fun complete(turns: List<Turn>, model: String?, lookup: (suspend (String) -> String?)?): Flow<String> = flow {
         val source = choose(assistant, model)
         val id = load(Purpose.Assistant, source, source.first.name, llm())
-        val run = connected().completion.run(
-            modelId = id,
-            history = listOf(QvacMessage.system(INSTRUCTIONS)) +
-                turns.map { if (it.fromUser) QvacMessage.user(it.text) else QvacMessage.assistant(it.text) },
-            options = QvacCompletionOptions(
-                captureThinking = true, // keeps the model's reasoning out of the answer
-                generation = QvacGenerationOptions(temperature = 0.6, predict = 400, reasoningBudget = 0),
-            ),
-        )
+        val now = "Now it is ${NOW.format(LocalDateTime.now())}."
+        val words = if (lookup == null) null else searchWords(id, turns, now)
+        val facts = if (words == null) null else lookup?.invoke(words)
+        val question = turns.last().text + when {
+            words == null -> ""
+            facts == null -> "\n\nThere is no internet now. Say so if you are not sure of the answer."
+            else -> "\n\nUse these facts if they help, and do not mention them. If they do not help, say that you are not sure.\n\n$facts"
+        }
+        val earlier = turns.dropLast(1).map { if (it.fromUser) QvacMessage.user(it.text) else QvacMessage.assistant(it.text) }
+        val run = generate(id, listOf(QvacMessage.system("$INSTRUCTIONS $now")) + earlier + QvacMessage.user(question), length = 400)
         emitAll(run.tokens.onCompletion { if (it != null) withContext(NonCancellable) { run.cancel() } })
         run.final.await()
     }.catch { throw recover(it) }
+
+    /** Returns null when the question does not need any facts. */
+    private suspend fun searchWords(id: String, turns: List<Turn>, now: String): String? {
+        val examples = SEARCHES.flatMap { (question, words) -> listOf(QvacMessage.user(question), QvacMessage.assistant(words)) }
+        // Together with the question before, "And in Paris?" makes sense.
+        val questions = turns.filter { it.fromUser }.takeLast(2).joinToString("\n") { it.text }
+        val answer = generate(id, listOf(QvacMessage.system("$SEARCH_INSTRUCTIONS $now")) + examples + QvacMessage.user(questions), length = 24)
+        val words = answer.final.await().text.trim().lineSequence().first().trim('"', ' ', '.')
+        return words.takeUnless { it.isEmpty() || it.equals("none", ignoreCase = true) }
+    }
+
+    private suspend fun generate(id: String, history: List<QvacMessage>, length: Long) = connected().completion.run(
+        modelId = id,
+        history = history,
+        options = QvacCompletionOptions(
+            captureThinking = true, // keeps the model's reasoning out of the answer
+            generation = QvacGenerationOptions(temperature = 0.3, predict = length, reasoningBudget = 0),
+        ),
+    )
 
     override suspend fun release() = mutex.withLock {
         loaded.values.forEach { runCatching { client?.models?.unload(it.id, clearStorage = false) } }
@@ -217,10 +247,12 @@ class QvacEngine(private val context: Context) : AiEngine {
     }
 
     private fun llm() = buildJsonObject {
-        put("ctxSize", 2048)
+        put("ctxSize", 4096)
         put("device", "gpu")
         put("gpuLayers", 99)
     }
+
+    private fun memory() = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
 
     private fun choose(models: List<Pair<ModelConstant, String>>, id: String?) = models.firstOrNull { it.first.name == id } ?: models.first()
 
@@ -228,8 +260,30 @@ class QvacEngine(private val context: Context) : AiEngine {
         ModelOption(model.first.name, model.second, (model.first.expectedSize / 1_000_000).toInt())
 
     private companion object {
+        /** Lies between phones with 8 and with 12 GB, which report a little less than that. */
+        const val MEMORY_FOR_GEMMA = 10_000_000_000
+
         const val INSTRUCTIONS =
             "You answer on the tiny screen of smart glasses. Answer in one or two short sentences. " +
-                "Use plain text without lists, markdown or emoji."
+                "Use plain text without lists, markdown or emoji. " +
+                "You cannot do anything on the phone, like setting an alarm or calling, so never say that you did."
+
+        const val SEARCH_INSTRUCTIONS =
+            "You write search words for the English Wikipedia. Answer the last line with English search words only. " +
+                "Answer NONE when no facts have to be looked up."
+
+        /** They show the model what is wanted better than a longer instruction. */
+        val SEARCHES = listOf(
+            "Who is the mayor of Paris?" to "mayor of Paris",
+            "Thank you!" to "NONE",
+            "How many people live in Rome?\nAnd in Milan?" to "Milan population",
+            "What is 12 times 8?" to "NONE",
+            "Who sings Bad Guy?" to "Bad Guy song",
+            "Who wrote Hamlet?\nTell me a joke" to "NONE",
+            "Who won the last Super Bowl?" to "list of Super Bowl champions",
+            "How do you say hello in French?" to "NONE",
+        )
+
+        val NOW: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm", Locale.ENGLISH)
     }
 }

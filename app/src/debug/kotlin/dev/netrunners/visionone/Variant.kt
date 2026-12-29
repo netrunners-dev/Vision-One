@@ -1,6 +1,7 @@
 package dev.netrunners.visionone
 
 import android.content.Context
+import android.content.IntentFilter
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -16,12 +17,15 @@ import dev.netrunners.visionone.ai.microphone
 import dev.netrunners.visionone.glasses.BleGlasses
 import dev.netrunners.visionone.glasses.Glasses
 import dev.netrunners.visionone.glasses.LinkState
+import dev.netrunners.visionone.glasses.Program
 import dev.netrunners.visionone.protocol.GlassesMessage
 import dev.netrunners.visionone.protocol.PhoneMessage
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
@@ -31,7 +35,7 @@ import kotlinx.coroutines.launch
 private val emulator = "arm64-v8a" !in Build.SUPPORTED_ABIS || Build.HARDWARE in setOf("ranchu", "goldfish")
 
 fun createGlasses(context: Context, scope: CoroutineScope, settings: SettingsStore): Glasses =
-    if (emulator) DemoGlasses(scope).also { playDemoMusic(context) } else BleGlasses(context, scope, settings)
+    if (emulator) DemoGlasses(context, scope).also { playDemoMusic(context) } else BleGlasses(context, scope, settings)
 
 fun createEngine(context: Context): AiEngine {
     recording = File(context.filesDir, "speech.wav").takeIf { emulator && it.exists() }
@@ -75,36 +79,83 @@ private fun playDemoMusic(context: Context) = MediaSession(context, "demo").run 
     isActive = true
 }
 
-private class DemoGlasses(private val scope: CoroutineScope) : Glasses {
+/** What somebody says next to the glasses of the demo. */
+private var demoWords: String? = null
+
+/**
+ * To try the wake word, say something to the glasses of the demo:
+ * `adb shell am broadcast -a dev.netrunners.visionone.SAY -p dev.netrunners.visionone --es words "'Probudi me u 7'"`.
+ * With `--ez old true` they have an older program instead, which the app can replace.
+ */
+private class DemoGlasses(private val context: Context, private val scope: CoroutineScope) : Glasses {
     override val state = MutableStateFlow<LinkState>(LinkState.Off)
+    override val wakes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private var link: Job? = null
+    private val build = Program.forBoard(2, context.assets)?.build ?: 0
+
+    init {
+        scope.launch {
+            context.broadcasts(IntentFilter("dev.netrunners.visionone.SAY")).collect {
+                if (state.value !is LinkState.Connected) return@collect
+                if (it.getBooleanExtra("old", false)) return@collect connect(build = 1)
+                demoWords = it.getStringExtra("words")
+                wakes.emit(Unit)
+            }
+        }
+    }
 
     override fun start() {
         if (state.value != LinkState.Off) return
         state.value = LinkState.Searching
-        scope.launch {
+        connect(build)
+    }
+
+    private fun connect(build: Long) {
+        link?.cancel()
+        link = scope.launch {
             delay(1500)
-            state.value = LinkState.Connected(GlassesMessage.Info(1, 1, 160, 80, 3, "demo"), GlassesMessage.Status(76, 3912))
+            val info = GlassesMessage.Info(1, 2, 160, 80, 0b10111, "2.0.0-dev", build, listOf("Jarvis", "Computer", "Hi, ESP"))
+            state.value = LinkState.Connected(info, GlassesMessage.Status(76, 3912))
         }
     }
 
     override fun stop() {
+        link?.cancel()
         state.value = LinkState.Off
     }
 
     override suspend fun forget() = stop()
     override fun send(message: PhoneMessage) = Unit
+    override fun sound() = emptyFlow<ByteArray>()
+
+    override fun update(program: ByteArray) {
+        link?.cancel()
+        link = scope.launch {
+            for (percent in 0..100) {
+                state.value = LinkState.Updating(percent)
+                delay(60)
+            }
+            state.value = LinkState.Connecting
+            connect(build)
+        }
+    }
 }
 
 private class DemoEngine : AiEngine {
     override val name = "Demo"
     override val available = true
     override val speechModels = listOf(ModelOption("a", "Whisper Small", 264), ModelOption("b", "Whisper Base", 81))
-    override val assistantModels = listOf(ModelOption("a", "Qwen3.5 2B", 1280), ModelOption("b", "Qwen3 1.7B", 1056))
+    override val assistantModels = listOf(ModelOption("a", "Gemma 4 E2B", 3462), ModelOption("b", "Qwen3.5 2B", 1280))
     override val activity = MutableStateFlow<EngineActivity>(EngineActivity.Idle)
     private var questions = 0
 
     override fun transcribe(audio: Flow<ByteArray>, language: Language, model: String?): Flow<Heard> = flow {
         delay(1500)
+        demoWords?.let {
+            demoWords = null
+            emit(Heard.Final(it))
+            return@flow emit(Heard.EndOfTurn)
+        }
         if (language == Language.Serbian) {
             emit(Heard.Final(listOf("Koliko ljudi živi u Beogradu?", "A u Nišu?", "Tajmer 5 minuta")[questions++ % 3]))
             delay(300)
@@ -128,16 +179,18 @@ private class DemoEngine : AiEngine {
         return PHRASES[text] ?: PHRASES.entries.firstOrNull { it.value == text }?.key ?: text
     }
 
-    override fun answer(turns: List<Turn>, language: Language, model: String?): Flow<String> = flow {
-        delay(1200)
+    override fun answer(turns: List<Turn>, language: Language, model: String?, lookup: (suspend (String) -> String?)?): Flow<String> = flow {
+        delay(700)
         val question = turns.last().text
-        val english = language == Language.English
-        val answer = when {
-            english && "Novi Sad" in question -> "Novi Sad has about 260 thousand people in the city itself, and about 370 thousand with its surroundings."
-            english -> "Belgrade has about 1.2 million people in the city itself, and about 1.7 million with its surroundings."
-            "Niš" in question -> "Niš ima oko 180 hiljada stanovnika u samom gradu, i oko 250 hiljada sa okolinom."
-            else -> "Beograd ima oko 1,2 miliona stanovnika u samom gradu, i oko 1,7 miliona sa okolinom."
+        val (words, answer) = when {
+            "gradonačelnik" in question -> "mayor of Niš" to "Gradonačelnik Niša je Dragoslav Pavlović."
+            "Eiffel" in question -> "Eiffel Tower height" to "The Eiffel Tower is 330 meters tall."
+            language == Language.English -> "Belgrade population" to "Belgrade has about 1.2 million people in the city itself, and about 1.7 million with its surroundings."
+            "Niš" in question -> "Niš population" to "Niš ima oko 180 hiljada stanovnika u samom gradu, i oko 250 hiljada sa okolinom."
+            else -> "Belgrade population" to "Beograd ima oko 1,2 miliona stanovnika u samom gradu, i oko 1,7 miliona sa okolinom."
         }
+        lookup?.invoke(words)
+        delay(700)
         for (word in answer.split(' ')) {
             emit("$word ")
             delay(90)

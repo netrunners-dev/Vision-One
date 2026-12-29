@@ -34,10 +34,4 @@ class TimersTest {
         assertNull(parseTimer("tajmer 90 sati"))
         assertNull(parseTimer(""))
     }
-
-    @Test
-    fun repliesInTheLanguageOfTheQuestion() {
-        assertEquals("Tajmer je pokrenut: 5:00", timerReply(TimerRequest(300), "тајмер 5 минута"))
-        assertEquals("Timer started: 1:00:05", timerReply(TimerRequest(3605), "timer"))
-    }
 }

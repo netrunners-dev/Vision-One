@@ -9,6 +9,7 @@ import android.media.session.PlaybackState
 import android.os.SystemClock
 import dev.netrunners.visionone.protocol.PhoneMessage
 import dev.netrunners.visionone.session.Controller
+import dev.netrunners.visionone.session.MusicAction
 
 /** Follows the music player that is in use. Works while the user allows notification access. Runs on the main thread. */
 class MusicRelay(context: Context, private val controller: Controller) {
@@ -34,6 +35,18 @@ class MusicRelay(context: Context, private val controller: Controller) {
     fun stop() {
         sessions.removeOnActiveSessionsChangedListener(changes)
         follow(emptyList())
+    }
+
+    /** Works on the player that the glasses show. Returns false when there is none. */
+    fun control(action: MusicAction): Boolean {
+        val controls = player?.transportControls ?: return false
+        when (action) {
+            MusicAction.Play -> controls.play()
+            MusicAction.Pause -> controls.pause()
+            MusicAction.Next -> controls.skipToNext()
+            MusicAction.Previous -> controls.skipToPrevious()
+        }
+        return true
     }
 
     /** Sessions come with the most recently used one first. One that is playing wins. */

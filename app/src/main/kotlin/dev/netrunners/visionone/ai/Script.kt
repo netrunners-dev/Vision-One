@@ -36,4 +36,44 @@ fun String.toCyrillic(): String = buildString {
     }
 }
 
+/**
+ * Serbian for the translator, which only knows it in Cyrillic. Foreign names stay in Latin letters: from "Блиндинг Лигхтс"
+ * the song Blinding Lights came back as "Blinging Lights".
+ */
+fun String.forTranslation(): String = NAME_OR_WORD.replace(this) { match ->
+    // The capital letter of the first word in a sentence says nothing.
+    val opens = take(match.range.first).trimEnd().let { it.isEmpty() || it.last() in ".!?…" }
+    val first = match.value.substringBefore(' ')
+    val before = if (opens && !first.isForeign()) first else ""
+    val rest = match.value.drop(before.length)
+    before.toCyrillic() + if (rest.isForeign()) rest else rest.toCyrillic()
+}
+
+/**
+ * The translator writes names that it does not know letter by letter, so The Weeknd becomes "Тхе Веекнд". They get their
+ * spelling back from the [english] sentence, with the Serbian ending that they may have now.
+ */
+fun String.withNamesFrom(english: String): String {
+    val names = NAME.findAll(english).map { it.value }.filter { it.lowercase() !in SERBIAN_NAMES }.associateBy { it.rewritten() }
+        .filter { (rewritten, name) -> rewritten.length > 3 && !rewritten.equals(name, ignoreCase = true) }
+    if (names.isEmpty()) return this
+    return NAME.replace(this) { match ->
+        val latin = match.value.toLatin()
+        val rewritten = names.keys.filter { latin.startsWith(it, ignoreCase = true) && latin.length - it.length <= 3 }.maxByOrNull { it.length }
+        if (rewritten == null) match.value else names.getValue(rewritten) + latin.drop(rewritten.length)
+    }
+}
+
+private fun String.isForeign() = FOREIGN.containsMatchIn(lowercase()) && none { it.lowercaseChar() in "čćđšž" }
+private fun String.rewritten() = lowercase().replace("w", "v").replace("y", "i").replace("q", "k").replace("x", "ks")
+
+private val NAME = Regex("(?<!\\p{L})\\p{Lu}\\p{L}+")
+private val NAME_OR_WORD = Regex("(?<!\\p{L})\\p{Lu}\\p{L}*(?: \\p{Lu}\\p{L}*)*|\\p{L}+")
+
+/** Letters and pairs of letters that Serbian words do not have. */
+private val FOREIGN = Regex("[wxyq]|th|gh|ph|ck|ee|oo|ll|mm|ss|tt|ff|pp|rr")
+
+/** Their Serbian form looks as if it was only written letter by letter. */
+private val SERBIAN_NAMES = setOf("tokyo", "texas", "krakow", "wuhan", "luxor", "zimbabwe", "malawi", "july")
+
 private fun String.neighbour(i: Int): Char? = getOrNull(i + 1)?.takeIf { it.isLetter() } ?: getOrNull(i - 1)?.takeIf { it.isLetter() }
