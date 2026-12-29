@@ -58,4 +58,5 @@ packed = pack({word: load(word, folder) for word in words})
 target = folder / f"{hashlib.sha256(packed).hexdigest()[:16]}.bin"
 if not target.exists():
     target.write_bytes(packed)
-env.Append(CPPDEFINES=[("VO_WAKE_WORDS", env.StringifyMacro(target.as_posix()))])  # noqa: F821
+own = Path(env.subst("$PROJECT_DIR")) / "models" / "hey_vision.bin"  # noqa: F821
+env.Append(CPPDEFINES=[("VO_WAKE_WORDS", env.StringifyMacro(target.as_posix())), ("VO_HEY_VISION", env.StringifyMacro(own.as_posix()))])  # noqa: F821

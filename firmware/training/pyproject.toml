@@ -1,0 +1,8 @@
+[project]
+name = "hey-vision"
+version = "1.0.0"
+requires-python = "==3.12.*"
+dependencies = ["numpy==2.6.0", "onnx==1.24.0", "onnxruntime==1.32.0", "piper-tts==1.9.3", "soundfile==0.14.0", "soxr==1.2.0", "ziglang==0.17.1"]
+
+[tool.uv]
+package = false

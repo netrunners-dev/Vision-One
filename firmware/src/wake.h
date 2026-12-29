@@ -1,4 +1,4 @@
-// Finds a wake word in sound, on the chip itself. Only for boards with PSRAM.
+// Finds a wake word in sound, on the chip itself.
 #pragma once
 
 #include <cstdint>
