@@ -1,0 +1,20 @@
+<!-- The corners are cut in steps, like everything in the app. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:left="6dp"
+        android:right="6dp">
+        <color android:color="#FFFFFFFF" />
+    </item>
+    <item
+        android:bottom="3dp"
+        android:left="3dp"
+        android:right="3dp"
+        android:top="3dp">
+        <color android:color="#FFFFFFFF" />
+    </item>
+    <item
+        android:bottom="6dp"
+        android:top="6dp">
+        <color android:color="#FFFFFFFF" />
+    </item>
+</layer-list>

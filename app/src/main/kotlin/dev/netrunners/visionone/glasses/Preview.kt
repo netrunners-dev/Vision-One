@@ -23,10 +23,18 @@ class Preview {
     @Synchronized
     fun setBattery(percent: Int?) = battery(handle, percent ?: -1)
 
+    /** The picture once everything that moved into it has arrived. */
+    @Synchronized
+    fun still(): Bitmap {
+        render()
+        render(ahead = 1000)
+        return picture
+    }
+
     /** Updates [picture]. Returns false when nothing changed. */
     @Synchronized
-    fun render(): Boolean {
-        if (!draw(handle, pixels, now())) return false
+    fun render(ahead: Int = 0): Boolean {
+        if (!draw(handle, pixels, now() + ahead)) return false
         pixels.rewind()
         picture.copyPixelsFromBuffer(pixels)
         return true

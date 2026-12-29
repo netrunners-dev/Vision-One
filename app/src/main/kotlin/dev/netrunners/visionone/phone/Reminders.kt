@@ -13,7 +13,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import dev.netrunners.visionone.MainActivity
 import dev.netrunners.visionone.R
 import dev.netrunners.visionone.VisionOneApp
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +65,6 @@ class Reminders(private val context: Context, scope: CoroutineScope, private val
     private fun notify(reminder: Reminder) {
         val notifications = context.getSystemService(NotificationManager::class.java)
         notifications.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.reminders), NotificationManager.IMPORTANCE_HIGH))
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_glasses)
             .setColor(context.getColor(R.color.red))
@@ -74,7 +72,7 @@ class Reminders(private val context: Context, scope: CoroutineScope, private val
             .setContentText(reminder.what)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setWhen(reminder.at * 1000)
-            .setContentIntent(open)
+            .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .build()
         notifications.notify(reminder.hashCode(), notification)

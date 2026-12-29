@@ -320,15 +320,15 @@ private fun TimerTile(graph: Graph, modifier: Modifier) = Tile(modifier) {
 
 @Composable
 private fun Countdown(timer: RunningTimer, cancel: () -> Unit) {
-    var left by remember(timer) { mutableLongStateOf(timer.left.inWholeSeconds) }
+    var left by remember(timer) { mutableLongStateOf(timer.seconds) }
     LaunchedEffect(timer) {
         while (true) {
-            left = timer.left.inWholeSeconds.coerceAtLeast(0)
+            left = timer.seconds
             delay(200)
         }
     }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        FitText(clock(left + 1), Modifier.weight(1f), style = MaterialTheme.typography.displaySmall)
+        FitText(clock(left), Modifier.weight(1f), style = MaterialTheme.typography.displaySmall)
         Key(R.drawable.ic_close, stringResource(R.string.cancel), color = Black, size = 40.dp, onClick = cancel)
     }
     Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { BlockBar(left.toFloat() / timer.request.seconds) }

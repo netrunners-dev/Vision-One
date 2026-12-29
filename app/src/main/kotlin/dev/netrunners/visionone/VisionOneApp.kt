@@ -2,6 +2,7 @@ package dev.netrunners.visionone
 
 import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.text.format.DateFormat
@@ -17,6 +18,7 @@ import dev.netrunners.visionone.phone.PhoneActions
 import dev.netrunners.visionone.phone.Reminders
 import dev.netrunners.visionone.phone.covered
 import dev.netrunners.visionone.phone.ongoingCalls
+import dev.netrunners.visionone.phone.showLive
 import dev.netrunners.visionone.protocol.PhoneMessage
 import dev.netrunners.visionone.session.Controller
 import dev.netrunners.visionone.session.Steps
@@ -46,6 +48,11 @@ class VisionOneApp : Application() {
     }
 }
 
+fun phoneTime(context: Context): PhoneMessage.Time {
+    val now = System.currentTimeMillis()
+    return PhoneMessage.Time(now / 1000, TimeZone.getDefault().getOffset(now) / 60_000, DateFormat.is24HourFormat(context))
+}
+
 private fun phoneLanguages() = Resources.getSystem().configuration.locales.let { list -> List(list.size()) { list[it].language } }
 
 /** The parts of the app that live as long as its process. */
@@ -53,6 +60,9 @@ class Graph(app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings = SettingsStore(app.settingsFile, scope, homeLanguage(phoneLanguages(), TimeZone.getDefault().id))
     val preview = Preview()
+
+    /** Always shows the clock, for the card among the notifications. */
+    val clock by lazy { Preview() }
     val glasses = createGlasses(app, scope, settings)
     val permissions = Permissions(app)
     val association = Association(app)
@@ -63,11 +73,8 @@ class Graph(app: Application) {
     val phone = PhoneActions(app, scope, settings, permissions, association, calls, reminders, web, { music }, { controller })
     val controller: Controller = Controller(
         scope, glasses, createEngine(app), settings, steps, phone, web, ::createMicrophone, preview::send,
-        time = {
-            val now = System.currentTimeMillis()
-            PhoneMessage.Time(now / 1000, TimeZone.getDefault().getOffset(now) / 60_000, DateFormat.is24HourFormat(app))
-        },
-        serbian = { app.resources.configuration.locales[0].language == "sr" },
+        time = { phoneTime(app) },
+        serbian = { app.serbian },
         log = { Log.w("VisionOne", it) },
     )
     val music: MusicRelay = MusicRelay(app, controller)
@@ -84,6 +91,7 @@ class Graph(app: Application) {
         scope.launch {
             glasses.state.collect { preview.setBattery((it as? LinkState.Connected)?.status?.batteryPercent) }
         }
+        scope.launch { showLive(app, glasses.state, controller.onGlasses, controller.timer, settings.settings) }
     }
 
     /** Connects to glasses that were paired before. */

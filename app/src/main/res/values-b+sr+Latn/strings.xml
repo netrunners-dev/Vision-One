@@ -1,5 +1,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="channel_link">Veza sa naočarama</string>
+    <string name="channel_card">Naočare</string>
+    <string name="channel_live">U statusnoj traci</string>
     <string name="link_off">Nije povezano</string>
     <string name="link_bluetooth_off">Bluetooth je isključen</string>
     <string name="link_searching">Tražim naočare…</string>
@@ -60,12 +61,17 @@
     <string name="update">Ažuriraj</string>
 
     <string name="timer">Tajmer</string>
+    <string name="timer_end">Gotovo u %s</string>
+    <string name="one_more_minute">Još jedan minut</string>
     <string name="timer_minutes">%d min</string>
     <string name="cancel">Otkaži</string>
     <string name="notifications">Obaveštenja</string>
     <string name="notifications_show">Prikaži na naočarama</string>
     <string name="notifications_off_hint">Dozvoli pristup obaveštenjima da bi poruke i muzika stizale na naočare.</string>
     <string name="notifications_on_hint">Nove poruke ostaju nekoliko sekundi.</string>
+    <string name="on_the_phone">Na telefonu</string>
+    <string name="live">U statusnoj traci</string>
+    <string name="live_hint">Titlovi, tajmer i ažuriranje. Android tada dodaje i svoj red iznad naše kartice.</string>
     <string name="allow">Dozvoli</string>
 
     <string name="english">Engleski</string>

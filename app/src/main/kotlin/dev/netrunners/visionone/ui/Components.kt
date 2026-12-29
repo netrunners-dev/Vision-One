@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import dev.netrunners.visionone.R
 import dev.netrunners.visionone.ai.Language
+import dev.netrunners.visionone.label
 import kotlinx.coroutines.delay
 
 /** Lets scrolling content dissolve at its edges instead of being cut off. */
@@ -227,7 +228,7 @@ fun Toggle(checked: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Language.title() = stringResource(if (this == Language.English) R.string.english else R.string.serbian)
+fun Language.title() = stringResource(label())
 
 /** Returns a function that asks for the permissions when needed and runs its action once all are given. */
 @Composable

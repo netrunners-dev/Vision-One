@@ -3,6 +3,7 @@ package dev.netrunners.visionone.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -109,6 +110,9 @@ fun SettingsPage(graph: Graph) {
         }
         if (info?.hasMicrophone == true) GlassesMicrophone(graph, info, settings, ::update)
         (link as? LinkState.Connected)?.takeIf { it.info.hasMotion }?.let { Gestures(graph, it.look, settings, ::update) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) Section(stringResource(R.string.on_the_phone)) {
+            SwitchRow(stringResource(R.string.live), settings.live, stringResource(R.string.live_hint)) { on -> update { it.copy(live = on) } }
+        }
         Section(stringResource(R.string.mode_assistant)) {
             SwitchRow(stringResource(R.string.internet), settings.internet, stringResource(R.string.internet_hint)) { on -> update { it.copy(internet = on) } }
             if (!settings.internet) return@Section

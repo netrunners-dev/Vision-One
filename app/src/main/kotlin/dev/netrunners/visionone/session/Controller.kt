@@ -39,6 +39,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 data class RunningTimer(val request: TimerRequest, val end: TimeMark) {
     val left: Duration get() = -end.elapsedNow()
+
+    /** The time left as it is shown everywhere, which reaches zero at the end and not a second before. */
+    val seconds: Long get() = ((left.inWholeMilliseconds + 999) / 1000).coerceAtLeast(1)
 }
 
 enum class Microphone { Phone, Glasses }
@@ -94,7 +97,24 @@ class Controller(
     val captions = Captions(engine, settings, ::audio, ::send, ::report)
     val assistant = Assistant(engine, settings, phone, web, ::audio, ::send, ::startTimer, ::showSoon, ::confirm, now, log)
 
-    private var onGlasses = Mode.Clock
+    /** What the glasses show. Captions only while they run, and an answer until it was read. */
+    private val _onGlasses = MutableStateFlow(Mode.Clock)
+    val onGlasses: StateFlow<Mode> = _onGlasses.asStateFlow()
+
+    /** An update comes first, then what the glasses were asked for, then the timer. */
+    fun scene(): Scene {
+        val link = glasses.state.value
+        val timer = _timer.value
+        return when {
+            link is LinkState.Updating -> Scene.Update(link.percent)
+            onGlasses.value == Mode.Captions -> Scene.Captions(captions.lines.value.lastOrNull { it.final })
+            onGlasses.value == Mode.Assistant -> Scene.Answer(assistant.chat.value)
+            timer != null -> Scene.Countdown(timer)
+            link is LinkState.Connected && link.worn -> Scene.Home(link.status?.batteryPercent, stepsToday.value)
+            else -> Scene.Link(link)
+        }
+    }
+
     private var work: Job? = null
     private var timerJob: Job? = null
     private var idle: Job? = null
@@ -202,9 +222,9 @@ class Controller(
     private fun next() {
         val hears = engine.available && glasses.info?.hasMicrophone == true
         when {
-            onGlasses == Mode.Assistant -> dismiss()
-            onGlasses == Mode.Captions -> stopWork()
-            onGlasses == Mode.Clock && _music.value != null -> show(Mode.Music)
+            onGlasses.value == Mode.Assistant -> dismiss()
+            onGlasses.value == Mode.Captions -> stopWork()
+            onGlasses.value == Mode.Clock && _music.value != null -> show(Mode.Music)
             hears -> startCaptions(Microphone.Glasses)
             else -> show(Mode.Clock)
         }
@@ -263,7 +283,7 @@ class Controller(
         _microphone.value = null
         _working.value = false
         releaseAfter(10.minutes)
-        if (onGlasses == Mode.Captions || !assistant.hasAnswer) return leave()
+        if (onGlasses.value == Mode.Captions || !assistant.hasAnswer) return leave()
         leaving = scope.launch {
             delay(assistant.readingTime)
             leave()
@@ -282,12 +302,20 @@ class Controller(
     @Synchronized
     private fun leave() = if (captionsGoOn) startCaptions() else present(Mode.Clock)
 
-    fun startTimer(request: TimerRequest) {
-        _timer.value = RunningTimer(request, clock.markNow() + request.seconds.seconds)
-        send(PhoneMessage.Timer(request.seconds, request.label))
+    fun startTimer(request: TimerRequest) = begin(RunningTimer(request, clock.markNow() + request.seconds.seconds))
+
+    /** Gives the running timer more time. */
+    fun extendTimer(time: Duration) {
+        val old = _timer.value ?: return
+        begin(RunningTimer(old.request.copy(seconds = old.request.seconds + time.inWholeSeconds), old.end + time))
+    }
+
+    private fun begin(timer: RunningTimer) {
+        _timer.value = timer
+        send(PhoneMessage.Timer(timer.seconds, timer.request.label))
         timerJob?.cancel()
         timerJob = scope.launch {
-            delay(request.seconds.seconds)
+            delay(timer.left)
             _timer.value = null
         }
     }
@@ -355,16 +383,16 @@ class Controller(
         glasses.send(microphoneMessage(settings.current()))
         glasses.send(settings.current().motion())
         glasses.send(PhoneMessage.StepsToday(stepsToday.value ?: 0))
-        glasses.send(PhoneMessage.SetMode(onGlasses))
-        _timer.value?.let { glasses.send(PhoneMessage.Timer(it.left.inWholeSeconds.coerceAtLeast(1), it.request.label)) }
+        glasses.send(PhoneMessage.SetMode(onGlasses.value))
+        _timer.value?.let { glasses.send(PhoneMessage.Timer(it.seconds, it.request.label)) }
         _music.value?.let(glasses::send)
-        if (onGlasses == Mode.Captions) captions.resend()
+        if (onGlasses.value == Mode.Captions) captions.resend()
     }
 
     @Synchronized
     private fun present(mode: Mode) {
-        if (mode == onGlasses) return
-        onGlasses = mode
+        if (mode == onGlasses.value) return
+        _onGlasses.value = mode
         send(PhoneMessage.SetMode(mode))
     }
 

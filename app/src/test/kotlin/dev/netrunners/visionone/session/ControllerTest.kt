@@ -23,6 +23,7 @@ import dev.netrunners.visionone.web.Web
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.io.File
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -153,6 +154,45 @@ class ControllerTest {
         assertTrue(PhoneMessage.Timer(240, "Čaj") in glasses.sent)
         assertTrue(PhoneMessage.Display(80, 0, mirror = false, rotated = false, serbian = true) in glasses.sent)
         assertTrue(glasses.sent.any { it is PhoneMessage.Music })
+    }
+
+    @Test
+    fun aTimerGetsMoreTime() = test { controller ->
+        controller.extendTimer(1.minutes)
+        assertNull(controller.timer.value)
+        controller.startTimer(TimerRequest(300, "Čaj"))
+        advanceTimeBy(60_000)
+        controller.extendTimer(1.minutes)
+        assertEquals(300L, controller.timer.value?.seconds)
+        assertEquals("the blocks go on from where they were", 360L, controller.timer.value?.request?.seconds)
+        assertEquals(PhoneMessage.Timer(300, "Čaj"), glasses.sent.last())
+        advanceTimeBy(299_000)
+        assertEquals(1L, controller.timer.value?.seconds)
+        advanceTimeBy(2_000)
+        assertNull(controller.timer.value)
+    }
+
+    @Test
+    fun theCardFollowsWhatGoesOn() = test { controller ->
+        assertTrue(controller.scene() is Scene.Home)
+        controller.startTimer(TimerRequest(300))
+        assertTrue(controller.scene() is Scene.Countdown)
+        engine.heard = flow {
+            emit(Heard.Final("Nice to meet you."))
+            emit(Heard.Partial("How"))
+            delay(60_000)
+        }
+        controller.startCaptions()
+        settle()
+        assertEquals("Drago mi je", (controller.scene() as Scene.Captions).line?.translation)
+        glasses.state.value = LinkState.Updating(43)
+        assertEquals(Scene.Update(43), controller.scene())
+        glasses.state.value = connected
+        controller.stopWork()
+        assertTrue(controller.scene() is Scene.Countdown)
+        controller.cancelTimer()
+        glasses.state.value = connected.copy(worn = false)
+        assertTrue(controller.scene() is Scene.Link)
     }
 
     @Test

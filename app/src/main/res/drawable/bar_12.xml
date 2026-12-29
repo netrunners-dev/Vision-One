@@ -1,0 +1,12 @@
+<!-- A progress bar of twelve blocks. Whole ones, because a part of the progress always ends between two of them. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@android:id/background"
+        android:drawable="@drawable/blocks_12" />
+    <item android:id="@android:id/progress">
+        <clip
+            android:clipOrientation="horizontal"
+            android:drawable="@drawable/blocks_12"
+            android:gravity="start" />
+    </item>
+</layer-list>

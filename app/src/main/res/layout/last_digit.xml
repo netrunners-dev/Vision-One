@@ -1,0 +1,108 @@
+<!--
+  The last digit of a timer. It goes on by itself once, so a new card is needed only every two seconds. Animations of progress bars also
+  run outside of the app and on the lock screen, where Android stops a ViewFlipper.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/last_digit"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:importantForAccessibility="noHideDescendants"
+    tools:ignore="MergeRootFrame">
+
+    <ProgressBar
+        android:id="@+id/from_9"
+        style="@android:style/Widget.ProgressBar"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <aapt:attr name="android:indeterminateDrawable">
+            <animation-list android:oneshot="true">
+                <item
+                    android:drawable="@drawable/digit_9"
+                    android:duration="1000" />
+                <item
+                    android:drawable="@drawable/digit_8"
+                    android:duration="1000" />
+            </animation-list>
+        </aapt:attr>
+    </ProgressBar>
+
+    <ProgressBar
+        android:id="@+id/from_7"
+        style="@android:style/Widget.ProgressBar"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <aapt:attr name="android:indeterminateDrawable">
+            <animation-list android:oneshot="true">
+                <item
+                    android:drawable="@drawable/digit_7"
+                    android:duration="1000" />
+                <item
+                    android:drawable="@drawable/digit_6"
+                    android:duration="1000" />
+            </animation-list>
+        </aapt:attr>
+    </ProgressBar>
+
+    <ProgressBar
+        android:id="@+id/from_5"
+        style="@android:style/Widget.ProgressBar"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <aapt:attr name="android:indeterminateDrawable">
+            <animation-list android:oneshot="true">
+                <item
+                    android:drawable="@drawable/digit_5"
+                    android:duration="1000" />
+                <item
+                    android:drawable="@drawable/digit_4"
+                    android:duration="1000" />
+            </animation-list>
+        </aapt:attr>
+    </ProgressBar>
+
+    <ProgressBar
+        android:id="@+id/from_3"
+        style="@android:style/Widget.ProgressBar"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <aapt:attr name="android:indeterminateDrawable">
+            <animation-list android:oneshot="true">
+                <item
+                    android:drawable="@drawable/digit_3"
+                    android:duration="1000" />
+                <item
+                    android:drawable="@drawable/digit_2"
+                    android:duration="1000" />
+            </animation-list>
+        </aapt:attr>
+    </ProgressBar>
+
+    <ProgressBar
+        android:id="@+id/from_1"
+        style="@android:style/Widget.ProgressBar"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <aapt:attr name="android:indeterminateDrawable">
+            <animation-list android:oneshot="true">
+                <item
+                    android:drawable="@drawable/digit_1"
+                    android:duration="1000" />
+                <item
+                    android:drawable="@drawable/digit_0"
+                    android:duration="1000" />
+            </animation-list>
+        </aapt:attr>
+    </ProgressBar>
+</FrameLayout>

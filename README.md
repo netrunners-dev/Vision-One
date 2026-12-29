@@ -27,10 +27,14 @@ The phone does the thinking. Speech, translation and answers run on the phone it
   The screen and the microphone turn off when the glasses are taken off
 - **Calls from the pocket**: a call that you answer or start with the glasses goes to the loudspeaker until you take out the phone. Needs Android 14
 - **Steps**: counted by the glasses, shown on the clock and in the app
+- **On the phone**: a card among the notifications shows what goes on, with keys for captions, the assistant and the timer. Captions, timers and
+  updates also go into the status bar of Android 16 as Live Updates, which One UI 8 shows in the Now Bar
 
 ![What the glasses show](docs/images/glasses-ui.gif)
 
 ![The app](docs/images/app.png)
+
+![The card among the notifications](docs/images/notifications.png)
 
 The screen at the top of the app shows exactly what the glasses show. It runs the same drawing code, so the app can also be tried without glasses.
 The app speaks English and Serbian and follows the language of the phone.

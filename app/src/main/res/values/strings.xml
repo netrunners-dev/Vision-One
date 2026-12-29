@@ -1,7 +1,8 @@
 <resources>
     <string name="app_name" translatable="false">Vision One</string>
 
-    <string name="channel_link">Connection to the glasses</string>
+    <string name="channel_card">Glasses</string>
+    <string name="channel_live">In the status bar</string>
     <string name="link_off">Not connected</string>
     <string name="link_bluetooth_off">Bluetooth is off</string>
     <string name="link_searching">Looking for the glasses…</string>
@@ -60,12 +61,17 @@
     <string name="update">Update</string>
 
     <string name="timer">Timer</string>
+    <string name="timer_end">Done at %s</string>
+    <string name="one_more_minute">One more minute</string>
     <string name="timer_minutes">%d min</string>
     <string name="cancel">Cancel</string>
     <string name="notifications">Notifications</string>
     <string name="notifications_show">Show on the glasses</string>
     <string name="notifications_off_hint">Allow notification access to see messages and music on the glasses.</string>
     <string name="notifications_on_hint">New messages stay for a few seconds.</string>
+    <string name="on_the_phone">On the phone</string>
+    <string name="live">In the status bar</string>
+    <string name="live_hint">Captions, timer and updates. Android then adds a row of its own above our card.</string>
     <string name="allow">Allow</string>
 
     <string name="english">English</string>
