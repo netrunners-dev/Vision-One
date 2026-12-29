@@ -2,6 +2,7 @@ package dev.netrunners.visionone
 
 import android.app.Activity
 import android.app.Application
+import android.app.PendingIntent
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
@@ -71,7 +72,7 @@ class Graph(app: Application) {
     val reminders = Reminders(app, scope) { controller.notification("", app.getString(R.string.reminder), it.what) }
     val steps = Steps(app.stepsFile, scope)
     private val web = Web()
-    val phone = PhoneActions(app, scope, settings, permissions, association, calls, reminders, web, { music }, { controller })
+    val phone = PhoneActions(app, scope, settings, permissions, association, calls, reminders, web, { music }, { controller }, { endNavigation })
     val controller: Controller = Controller(
         scope, glasses, createEngine(app), settings, steps, phone, web, ::createMicrophone, preview::send,
         time = { phoneTime(app) },
@@ -82,6 +83,10 @@ class Graph(app: Application) {
 
     /** The package of a navigation app that is under way, but does not say where to turn. */
     val hidesTurns = MutableStateFlow<String?>(null)
+
+    /** The button of the maps that ends their navigation. */
+    @Volatile
+    var endNavigation: PendingIntent? = null
 
     /** A newer program for the connected glasses, when the app has one. */
     val newProgram: StateFlow<Program?> = glasses.state

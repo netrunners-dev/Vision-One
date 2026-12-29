@@ -61,6 +61,7 @@ class Ui {
   View view() const;
   void enter(Mode mode, uint32_t now);
   void drawScroller(Canvas& c, Scroller& s, const Font& f, int top, int bottom, uint16_t color, uint32_t now);
+  void drawPages(Canvas& c, const std::vector<std::u32string>& rows, int x, int y, int most, uint32_t since, uint32_t now);
   void drawTitle(Canvas& c, const std::u32string& s, int x, int y, int width, bool centered, uint32_t since, uint32_t now);
   void drawPasskey(Canvas& c);
   void drawUpdate(Canvas& c);
@@ -120,7 +121,7 @@ class Ui {
 
   // Whether the turn is close, and whether the wearer would rather see something else.
   bool navigating_ = false, turnClose_ = false, turnAway_ = false;
-  uint32_t turnAt_ = 0;  // when they last came closer to it
+  uint32_t turnAt_ = 0, streetAt_ = 0;  // when they last came closer to it, and when it first showed
   uint8_t turnPart_ = 0, arrowSide_ = 0;
   std::vector<uint8_t> arrow_;
   std::u32string turnDistance_, turnUnit_;

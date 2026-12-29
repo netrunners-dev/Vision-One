@@ -383,12 +383,10 @@ void Ui::onMessage(const std::vector<uint8_t>& message, uint32_t now) {
         return;
       }
       const int width = kWidth - 2 * kEdge - (side ? kArrow + 8 : 0);
-      std::vector<std::u32string> rows = wrap(street, kText.width(street) <= width ? kText : kSmall, width);
-      const size_t most = distance.empty() ? 3 : 2;
-      if (rows.size() > most) rows[most - 1] = fit(rows[most - 1] + U" " + rows[most], kSmall, width), rows.resize(most);
+      const std::vector<std::u32string> rows = wrap(street, kText.width(street) <= width ? kText : kSmall, width);
       // A new turn is worth a look, and so is one that comes close. The distance alone is not.
       const bool turned = !navigating_ || arrow != arrow_ || rows != street_, close = flags & 2;
-      if (turned) turnAway_ = false;
+      if (turned) turnAway_ = false, streetAt_ = now;
       if (turned && shown_ == View::Navigation) shown_ = View::None;  // it enters like the first one
       if (turned || (close && !turnClose_)) touch(now);
       navigating_ = true, turnClose_ = close, turnPart_ = std::min<uint8_t>(part, 100);
@@ -495,6 +493,20 @@ void Ui::drawScroller(Canvas& c, Scroller& s, const Font& f, int top, int bottom
     c.rect(kWidth - 2, top, 2, view, kDim);
     c.rect(kWidth - 2, top + static_cast<int>((view - size) * s.offset / hidden), 2, static_cast<int>(size), kRed);
   }
+}
+
+// Small text of which only some rows fit. The next ones follow after a pause, and after the last it starts again.
+void Ui::drawPages(Canvas& c, const std::vector<std::u32string>& rows, int x, int y, int most, uint32_t since, uint32_t now) {
+  constexpr uint32_t kPageMs = 2400, kSlideMs = 300;
+  const int count = rows.size(), pages = std::max(1, (count + most - 1) / most), hidden = std::max(0, count - most);
+  const int page = since / kPageMs % pages;
+  const uint32_t stays = kPageMs - kSlideMs, at = since % kPageMs;
+  const int here = std::min(page * most, hidden), next = page + 1 < pages ? std::min(here + most, hidden) : 0;
+  int offset = here * kSmall.line;
+  if (hidden > 0 && at > stays) offset += (next - here) * kSmall.line * static_cast<int>(at - stays) / static_cast<int>(kSlideMs);
+  if (hidden > 0) c.clip(x, y, kWidth - x, most * kSmall.line), redrawIn(now, at < stays ? stays - at + 1 : kFrameMs);
+  for (int i = 0; i < count; ++i) c.text(kSmall, x, y - offset + i * kSmall.line, rows[i], kSoft);
+  c.unclip();
 }
 
 // A name in the brand font. One that is too long runs around after a pause, and fades out at the sides.
@@ -719,11 +731,12 @@ void Ui::drawNavigation(Canvas& c, uint32_t now) {
   } else {
     c.text(kText, left, 6, fit(turnDistance_ + U" " + turnUnit_, kText, width), kWhite);
   }
-  const int rows = street_.size();
-  const bool large = rows == 1 && kText.width(street_[0]) <= width;
-  int y = large ? 31 : 28;
-  if (turnDistance_.empty()) y = 28 - (large ? kText.line : rows * kSmall.line) / 2;  // next to the middle of the arrow
-  for (const auto& row : street_) c.text(large ? kText : kSmall, left, y, row, kSoft), y += kSmall.line;
+  // Without a distance the words are next to the middle of the arrow, and there is room for another row.
+  const int most = turnDistance_.empty() ? 3 : 2, rows = std::min<int>(street_.size(), most);
+  if (rows == 1 && kText.width(street_[0]) <= width)
+    c.text(kText, left, most == 3 ? 18 : 31, street_[0], kSoft);
+  else
+    drawPages(c, street_, left, most == 3 ? 28 - rows * kSmall.line / 2 : 28, most, now - streetAt_, now);
 
   // A running timer sits between what is left and the time of arrival. What does not fit next to it stays away.
   const int middle = timerBadgeWidth(now), half = (kWidth - middle) / 2;

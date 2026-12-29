@@ -158,8 +158,11 @@ class CommandsTest {
         for (spoken in listOf("Ugasi titlove", "Zaustavi prevod", "Stop captions", "Turn off the subtitles", "Skloni to", "Hide")) {
             assertEquals(spoken, Command.Show(Mode.Clock), parse(spoken))
         }
-        for (spoken in listOf("Prikaži sat", "Show the clock", "Zaustavi navigaciju", "Skloni navigaciju", "Stop navigation", "Hide the directions")) {
+        for (spoken in listOf("Prikaži sat", "Show the clock", "Skloni navigaciju", "Hide the directions")) {
             assertEquals(spoken, Command.Show(Mode.Clock, turns = false), parse(spoken))
+        }
+        for (spoken in listOf("Zaustavi navigaciju", "Prekini navigaciju", "Ugasi navigaciju", "Stop navigation", "End the navigation", "Turn off navigation", "Stop navigating")) {
+            assertEquals(spoken, Command.EndNavigation, parse(spoken))
         }
         assertEquals(Command.Show(Mode.Clock, turns = true), parse("Prikaži navigaciju"))
         assertEquals(Command.Show(Mode.Music), parse("Prikaži muziku"))

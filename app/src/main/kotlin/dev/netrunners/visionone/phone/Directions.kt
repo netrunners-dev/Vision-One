@@ -1,18 +1,22 @@
 package dev.netrunners.visionone.phone
 
 import dev.netrunners.visionone.protocol.PhoneMessage
+import java.time.LocalTime
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-/** What a navigation app says about the next turn. The [arrow] is a square of blocks, row by row, and [trip] is what is left of the way. */
-data class Directions(val distance: String, val street: String, val trip: List<String>, val arrow: List<Boolean> = emptyList()) {
-    val meters: Double? get() = DISTANCE.find(distance)?.let { found ->
-        val (number, unit) = found.destructured
-        val plain = if (unit in SMALL) number.replace(THOUSANDS, "") else number
-        plain.replace(',', '.').toDouble() * METERS.getValue(unit)
-    }
+/**
+ * What a navigation app says about the next turn. The [arrow] is a square of blocks, row by row, and [trip] is what is left of the way,
+ * in words. In meters it is [left], when the app says so.
+ */
+data class Directions(val distance: String, val street: String, val trip: List<String>, val arrow: List<Boolean> = emptyList(), val left: Int? = null) {
+    val meters: Double? get() = meters(distance)
+
+    /** They are there. The maps go on showing the last few meters until somebody closes them. */
+    val arrived get() = (left?.toDouble() ?: trip.firstNotNullOfOrNull(::meters))?.let { it <= 20 } == true
 
     /** There is a way, but the app keeps to itself where it goes. */
     val hidden get() = distance.isEmpty() && street.isEmpty()
@@ -21,12 +25,15 @@ data class Directions(val distance: String, val street: String, val trip: List<S
 /**
  * Every navigation app writes its notification in its own way, and in the language of the phone. So this looks for what has the form of a
  * distance or a time, and takes the words around it as they are. The [trip] is the small text next to the name of the app, and [short] is
- * the one for the status bar. Returns null when it is not about a way.
+ * the one for the status bar. Returns null when it is not about a way. One that is already [followed] may just say that it looks for another.
  */
-fun readDirections(title: String, text: String, trip: String, short: String = "", arrow: List<Boolean> = emptyList()): Directions? {
+fun readDirections(
+    title: String, text: String, trip: String, short: String = "", arrow: List<Boolean> = emptyList(), followed: Boolean = false,
+    left: Int? = null, now: LocalTime = LocalTime.now(),
+): Directions? {
     val texts = listOf(title, text, short).map { it.replace(SPACES, " ").trim() }
     val found = texts.firstNotNullOfOrNull(DISTANCE::find)
-    if (found == null && TIME !in trip) return null
+    if (found == null && TIME !in trip && (!followed || title.isBlank() && text.isBlank())) return null
     val (heading, below) = texts.map { it.without(found?.value) }
     // A text with a time is about the arrival, not about the turn.
     val street = when {
@@ -36,7 +43,23 @@ fun readDirections(title: String, text: String, trip: String, short: String = ""
     }.replaceFirstChar(Char::uppercase)
     val parts = trip.replace(SPACES, " ").split('·', '•', '|').map { TIME.find(it)?.value ?: it.trim() }.filter { it.isNotEmpty() }
     val arrival = TIME.find(below)?.value?.takeIf { parts.none(TIME::matches) }
-    return Directions(found?.run { "${groupValues[1]} ${groupValues[2]}" }.orEmpty(), street, (parts + listOfNotNull(arrival)).take(3), arrow)
+    val all = (parts + listOfNotNull(arrival)).filter { it.any(Char::isDigit) }.take(3)
+    val rest = all.singleOrNull()?.let { restOfTrip(it, left, found?.groupValues?.get(2) ?: "m", now) }.orEmpty()
+    return Directions(found?.run { "${groupValues[1]} ${groupValues[2]}" }.orEmpty(), street, rest + all, arrow, left)
+}
+
+/** How long and how far it still is, for apps that only write the [arrival] and have a bar for the meters that are [left]. */
+private fun restOfTrip(arrival: String, left: Int?, unit: String, now: LocalTime): List<String> {
+    // Somebody may need more than a day for a longer way, and the arrival does not say which day it is.
+    if (left == null || left !in 0..100_000 || unit !in setOf("m", "km", "м", "км")) return emptyList()
+    val (hour, minute) = TIME.matchEntire(arrival)?.destructured ?: return emptyList()
+    val afternoon = arrival.contains('p', ignoreCase = true)
+    val hours = if (afternoon || arrival.contains('a', ignoreCase = true)) hour.toInt() % 12 + (if (afternoon) 12 else 0) else hour.toInt()
+    val minutes = Math.floorMod(hours * 60 + minute.toInt() - now.hour * 60 - now.minute, 24 * 60).let { if (it > 23 * 60) 0 else it }
+    val time = if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
+    val m = if (unit.last() == 'м') "м" else "m"
+    val way = if (left < 995) "${(left + 5) / 10 * 10} $m" else "%.1f ${if (m == "м") "к" else "k"}$m".format(left / 1000.0)
+    return listOf(time, way)
 }
 
 /** The words behind the distance, or in front of it: "Turn right" of "In 200 m, turn right". */
@@ -46,11 +69,17 @@ private fun String.without(distance: String?): String {
     return substringAfter(distance).tidy().ifEmpty { substringBefore(distance).tidy().takeIf { ' ' in it }.orEmpty() }
 }
 
+private fun meters(distance: String): Double? {
+    val (number, unit) = DISTANCE.find(distance)?.destructured ?: return null
+    val plain = if (unit in SMALL) number.replace(THOUSANDS, "") else number
+    return plain.replace(',', '.').toDouble() * METERS.getValue(unit)
+}
+
 private val METERS = mapOf("km" to 1000.0, "m" to 1.0, "mi" to 1609.344, "ft" to 0.3048, "yd" to 0.9144, "км" to 1000.0, "м" to 1.0)
 private val SMALL = setOf("m", "ft", "yd", "м")
 private val DISTANCE = Regex("""(?<![\p{L}\d.,:])(\d{1,3}(?:[., ]\d{3})+|\d+(?:[.,]\d+)?) ?(km|mi|m|ft|yd|км|м)(?![\p{L}\d/])""")
 private val THOUSANDS = Regex("""[., ](?=\d{3}(?!\d))""")
-private val TIME = Regex("""\d{1,2}:\d{2}(?: ?[AaPp]\.? ?[Mm]\b\.?)?""")
+private val TIME = Regex("""(\d{1,2}):(\d{2})(?: ?[AaPp]\.? ?[Mm]\b\.?)?""")
 private val SPACES = Regex("""[\s\u00A0\u2000-\u200A\u202F]+""")
 
 private operator fun Regex.contains(text: String) = containsMatchIn(text)
@@ -102,6 +131,9 @@ private const val SAMPLES = 4
 /** Follows the wearer from turn to turn: how far along they are, and when the next one is so close that it is time to look. */
 class Approach(private val clock: TimeSource = TimeSource.Monotonic) {
     private var last: Directions? = null
+
+    /** What the maps last said with a distance to this turn, and the longest one. */
+    private var said: Directions? = null
     private var start = 0.0
     private var close = false
 
@@ -110,26 +142,40 @@ class Approach(private val clock: TimeSource = TimeSource.Monotonic) {
     private var speed = 0.0
 
     fun next(now: Directions): PhoneMessage.Navigation {
-        val meters = now.meters
-        val before = last?.meters
-        val turned = last?.let { it.street != now.street || it.arrow != now.arrow } != false || meters != null && before != null && meters > before * 1.5 + 30
+        val before = last
+        val further = now.meters?.let { it > (said?.meters ?: it) * 1.5 + 30 } == true
         last = now
-        if (turned) {
-            places.clear()
+        if (before == null || before.street != now.street || before.arrow != now.arrow || further) {
+            said = null
             start = 0.0
             close = false
+            places.clear()
         }
+        // At the start of a way the maps may say "0 m", although there is no turn yet.
+        val told = now.meters?.takeIf { it > 0 || said != null }
+        if (told != null) said = now
+        val meters = told ?: countOn(now)
         if (meters != null) {
-            start = maxOf(start, meters)
+            start = maxOf(start, meters, 1.0)
             places += clock.markNow() to meters
             while (places.size > 2 && places[1].first.elapsedNow() > WINDOW) places.removeFirst()
             val (since, there) = places.first()
             val time = since.elapsedNow()
             if (time >= WINDOW / 3) speed = ((there - meters) / time.inWholeMilliseconds * 1000).coerceAtLeast(0.0)
             if (meters <= maxOf(NEAR, speed * AHEAD)) close = true
+        } else if (said != null) {
+            close = true
         }
-        val percent = if (meters == null || start == 0.0) 0 else ((1 - meters / start) * 100).toInt()
-        return PhoneMessage.Navigation(close, percent, now.arrow, now.distance, now.trip, now.street)
+        val percent = if (meters != null) ((1 - meters / start) * 100).toInt() else if (close) 100 else 0
+        val distance = if (told != null) now.distance else meters?.let { "${(it / 10).roundToInt() * 10} ${said?.distance?.last()}" }.orEmpty()
+        return PhoneMessage.Navigation(close, percent, now.arrow, distance, now.trip, now.street)
+    }
+
+    /** On the last 45 meters or so, Google Maps does not say any more how far it is to the turn, but still how far it is to the end. */
+    private fun countOn(now: Directions): Double? {
+        val before = said ?: return null
+        if (now.left == null || before.left == null || before.distance.last() !in "mм") return null
+        return before.meters?.let { (it - (before.left - now.left)).coerceAtLeast(0.0) }
     }
 
     private companion object {

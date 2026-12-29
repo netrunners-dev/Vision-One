@@ -71,7 +71,7 @@
     <string name="notifications_on_hint">Nove poruke ostaju nekoliko sekundi.</string>
     <string name="navigation">Navigacija</string>
     <string name="navigation_hint">Skretanja iz Google mapa umesto sata.</string>
-    <string name="turns_hidden">Aplikacija %s krije skretanja. Isključi joj „Novosti uživo“.</string>
+    <string name="turns_hidden">Aplikacija %s krije skretanja. Isključi joj „Novosti uživo“, pa kreni ponovo.</string>
     <string name="change">Promeni</string>
     <string name="on_the_phone">Na telefonu</string>
     <string name="live">U statusnoj traci</string>
@@ -166,6 +166,9 @@
     <string name="reply_open_app">Prvo otvori aplikaciju na telefonu, pa pitaj ponovo.</string>
     <string name="reply_navigate">Tražim put: %s.</string>
     <string name="reply_navigate_locked">Otključaj telefon, pa krećemo: %s.</string>
+    <string name="reply_navigation_over">Navigacija je zaustavljena.</string>
+    <string name="reply_no_navigation">Navigacija nije uključena.</string>
+    <string name="reply_turns_away">Skretanja su sklonjena sa naočara. Aplikacija na telefonu radi dalje.</string>
     <string name="reply_where">Kuda?</string>
     <string name="reply_show">Važi.</string>
     <plurals name="reply_steps">

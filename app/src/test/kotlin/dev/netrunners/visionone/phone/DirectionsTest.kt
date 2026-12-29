@@ -1,14 +1,58 @@
 package dev.netrunners.visionone.phone
 
+import java.time.LocalTime
+import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class DirectionsTest {
+    private val locale = Locale.getDefault()
+
+    @Before
+    fun decimalPoint() = Locale.setDefault(Locale.ENGLISH)
+
+    @After
+    fun likeBefore() = Locale.setDefault(locale)
+
+    /** What version 25.36 writes on Android 16, with and without a live update. */
+    @Test
+    fun turnsOfGoogleMaps() {
+        fun live(title: String, trip: String, left: Int, followed: Boolean = true) =
+            readDirections(title, "", trip, short = title.substringBefore(" · ", ""), followed = followed, left = left, now = LocalTime.of(23, 11, 40))?.copy(left = null)
+        assertEquals(Directions("650 m", "Turn left", listOf("17 min", "1.2 km", "11:27 PM")), readDirections("650 m", "Turn left", "17 min · 1.2 km · 11:27 PM ETA"))
+        assertEquals(Directions("650 m", "Turn left", listOf("17 min", "1.2 km", "23:28")), live("650 m · Turn left", "Arrive 23:28", 1194))
+        assertEquals(Directions("650 m", "Turn left", listOf("17 min", "360 m", "11:28 PM")), live("650 m · Turn left", "Arrive 11:28 PM", 358))
+        assertEquals(Directions("", "Head toward Trg republike", listOf("1 h 4 min", "5.2 km", "0:15")), live("Head toward Trg republike", "Arrive 0:15", 5160, followed = false))
+        assertEquals("they are there", listOf("0 min", "10 m", "23:11"), live("Head south", "Arrive 23:11", 8)!!.trip)
+        assertEquals("a way of days", listOf("9:30"), live("Head south", "Arrive 9:30", 235_000)!!.trip)
+        assertEquals(
+            Directions("850 m", "At the roundabout, take the 2nd exit onto Bul. Oslobođenja", listOf("10 min", "2.2 km", "23:21")),
+            live("850 m · At the roundabout, take the 2nd exit onto Bul. Oslobođenja", "Arrive 23:21", 2213),
+        )
+        assertEquals(Directions("", "Rerouting...", emptyList()), live("Rerouting...", "Arrive ", 1332))
+        assertEquals(Directions("", "Rerouting...", emptyList()), readDirections("", "Rerouting...", "", followed = true))
+        assertNull(readDirections("", "", "", followed = true))
+        assertNull(live("Rerouting...", "Arrive ", 1332, followed = false))
+    }
+
+    @Test
+    fun theEndOfTheWay() {
+        fun arrived(trip: String, left: Int? = null) = readDirections("", "Kalemegdan", trip, left = left)!!.arrived
+        assertTrue(arrived("0 min · 10 m · 23:35 ETA"))
+        assertFalse(arrived("1 min · 50 m · 23:35 ETA"))
+        assertFalse(arrived("12 min · 1.2 km · 23:35 ETA"))
+        assertTrue(arrived("Arrive 23:37", left = 9) && arrived("Arrive 23:37", left = 0))
+        assertFalse(arrived("Arrive 23:37", left = 42))
+        assertFalse(arrived("Arrive 23:37"))
+    }
+
     @Test
     fun turnsOfDifferentApps() {
         val trip = listOf("12 min", "900 m", "21:45")
@@ -97,6 +141,36 @@ class DirectionsTest {
         assertTrue("in a car at ${closeAt(14.0)}", closeAt(14.0) in 180..240)
     }
 
+    /** A walk on the emulator, from Knez Mihailova into Nikole Spasića. */
+    @Test
+    fun theLastMetersToATurn() {
+        val clock = TestTimeSource()
+        val approach = Approach(clock)
+        fun next(distance: String, street: String, left: Int? = null) = approach.next(Directions(distance, street, emptyList(), left = left)).also { clock += 5.seconds }
+        val left = "Turn left onto Nikole Spasića"
+        assertEquals("", next("", "Head toward 1300 Kaplara", 437).distance)
+        assertEquals("60 m", next("60 m", left, 424).distance)
+        assertFalse(next("50 m", left, 414).close)
+        assertEquals("40 m", next("", left, 403).distance)
+        assertEquals("30 m", next("", left, 393).distance)
+        val near = next("", left, 380)
+        assertTrue(near.close && near.distance == "20 m" && near.percent > 60)
+        assertEquals("10 m", next("", left, 371).distance)
+        assertEquals("0 m", next("", left, 361).distance)
+        val after = next("140 m", "Turn right onto Gračanička", 361)
+        assertTrue(!after.close && after.percent == 0)
+        // Without a live update there is no bar, but they count to the end. At the start they say 0 m, although there is no turn yet.
+        val head = next("0 m", "Toward Delijska")
+        assertTrue(!head.close && head.percent == 0 && head.distance == "")
+        assertFalse(next("", "Toward Delijska").close)
+        assertEquals("20 m", next("20 m", "Nikole Spasića").distance)
+        val corner = next("0 m", "Nikole Spasića")
+        assertTrue(corner.close && corner.percent == 100 && corner.distance == "0 m")
+        // Nobody knows what the bar is measured in when the maps use miles.
+        next("500 ft", left, 300)
+        assertEquals("", next("", left, 200).distance)
+    }
+
     @Test
     fun theWayToATurn() {
         val clock = TestTimeSource()
@@ -112,6 +186,10 @@ class DirectionsTest {
         // Two turns may have the same name.
         val same = next("300 m", "Knez Mihailova")
         assertTrue(!same.close && same.percent == 0)
-        assertEquals(0, next("", "Knez Mihailova").percent)
+        // The maps stop to say how far it is when it is right there.
+        val there = next("", "Knez Mihailova")
+        assertTrue(there.close && there.percent == 100)
+        val head = next("", "Head south")
+        assertTrue(!head.close && head.percent == 0)
     }
 }

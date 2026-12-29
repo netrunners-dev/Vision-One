@@ -116,6 +116,7 @@ private suspend fun demoWay(context: Context, how: String) {
     when (how) {
         "stop" -> return manager.cancel(20)
         "hidden" -> return show(null, null, "Arrive 21:45", null)
+        "there" -> return show(null, "Kalemegdan", "0 min · 10 m · 21:45 ETA", demoArrow(0f))
     }
     var left = 760
     for ((length, turn, street) in listOf(Triple(180, 90f, "Knez Mihailova"), Triple(520, -45f, "Kalemegdan"), Triple(60, 0f, "Bulevar vojvode Bojovića"))) {
@@ -125,7 +126,7 @@ private suspend fun demoWay(context: Context, how: String) {
             delay(1000)
         }
     }
-    manager.cancel(20)
+    demoWay(context, "there")
 }
 
 /** White on nothing, with the road that goes on in the background, like the arrows of maps. */
@@ -152,7 +153,7 @@ private var demoWords: String? = null
  * With `--ez old true` they have an older program instead, which the app can replace.
  *
  * With `-a dev.netrunners.visionone.MOVE` it is `--es head tap`, `yes`, `no`, `off` or `on`, and `--ei steps 1200` walks that far.
- * `--es way go` follows a way through Belgrade, `hidden` is one whose turns stay with the maps, and `stop` ends both.
+ * `--es way go` follows a way through Belgrade, `there` is its end, `hidden` is one whose turns stay with the maps, and `stop` ends them.
  */
 private class DemoGlasses(private val context: Context, private val scope: CoroutineScope) : Glasses {
     override val state = MutableStateFlow<LinkState>(LinkState.Off)

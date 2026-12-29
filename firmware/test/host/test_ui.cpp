@@ -509,6 +509,25 @@ static void directions() {
           for (int y = 61; badge && y < 76; ++y)
             for (int i = 0; i < 2; ++i) CHECK(!a.pixel(left - 1 - i, y) && !a.pixel(left + badge + i, y));
         }
+  // A long instruction shows all of its rows, one after the other, and keeps to its place. A short one rests.
+  for (const char* distance : {"850 m", ""}) {
+    Ui way = connected();
+    way.onMessage(navigation(distance, "At the roundabout, take the 2nd exit onto Bul. Oslobođenja", 50), 0);
+    play(way, a, 0, 1500);
+    Canvas first = a;
+    int changes = 0;
+    for (uint32_t t = 1500; t < 12000; t += 25) {
+      b = a;
+      if (way.render(a, t) && !same(a, b)) ++changes;
+      for (int y = 0; y < 60; ++y) CHECK(!a.pixel(53, y) && !a.pixel(kWidth - 1, y));
+      for (int x = 0; x < kWidth; ++x)
+        for (int y = 60; y < kHeight; ++y) CHECK(a.pixel(x, y) == first.pixel(x, y));
+    }
+    CHECK(changes > 10 && changes < 100);
+    way.onMessage(navigation(distance, "Cara Dušana", 60), 12000);
+    play(way, a, 12000, 12500);
+    CHECK(!way.render(a, 20000));
+  }
   // Some apps only give the arrow.
   Ui bare = connected();
   bare.onMessage(navigation("", "", 0, false, false, 24, "21:45"), 0);
@@ -620,6 +639,9 @@ static void stills(const std::string& path) {
   ui = connected(), ui.onMessage(serbian(), 0);
   ui.onMessage(navigation("1,2 km", "Bulevar kralja Aleksandra", 0, false, true), 0);
   r.still(ui);
+  ui = connected(), ui.onMessage(serbian(), 0);
+  ui.onMessage(navigation("", "Na kružnom toku izađite na 2. izlaz u Bulevar oslobođenja", 100, true, true), 0);
+  r.still(ui, 850);
   ui = connected(), ui.onMessage(serbian(), 0);
   ui.setUpdate(42, 0);
   r.still(ui);

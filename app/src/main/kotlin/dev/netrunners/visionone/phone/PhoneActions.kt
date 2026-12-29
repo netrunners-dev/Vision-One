@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
 import android.app.KeyguardManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -72,6 +73,7 @@ class PhoneActions(
     private val web: Web,
     private val music: () -> MusicRelay,
     private val controller: () -> Controller,
+    private val exitButton: () -> PendingIntent?,
 ) : Phone {
     private val _call = MutableStateFlow<PendingCall?>(null)
     val call: StateFlow<PendingCall?> = _call.asStateFlow()
@@ -86,6 +88,7 @@ class PhoneActions(
             is Command.When -> Reply(texts.getString(if (command.what == null) R.string.reply_when_alarm else R.string.reply_when_reminder))
             is Command.Where -> Reply(texts.getString(R.string.reply_where))
             is Command.Navigate -> navigate(command, texts)
+            is Command.EndNavigation -> endNavigation(texts)
             is Command.Call -> call(command, texts)
             is Command.Message -> message(command, texts)
             is Command.Music -> music(command.action, texts)
@@ -218,9 +221,21 @@ class PhoneActions(
             Travel.Drive -> "d"
             Travel.Cycle -> "b"
         }
+        controller().setNavigation(null) // a new way is worth seeing, also after the last one was put away
         val locked = app.getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val done = texts.getString(if (locked) R.string.reply_navigate_locked else R.string.reply_navigate, command.words)
         return start(Intent(Intent.ACTION_VIEW, "google.navigation:q=${Uri.encode(command.place)}&mode=$mode".toUri()), texts, done)
+    }
+
+    /** Other apps than Google Maps go on, but the glasses do not show them any more. */
+    private fun endNavigation(texts: Resources): Reply {
+        val button = exitButton() ?: return Reply(texts.getString(if (controller().hideTurns()) R.string.reply_turns_away else R.string.reply_no_navigation))
+        return try {
+            button.send()
+            Reply(texts.getString(R.string.reply_navigation_over))
+        } catch (_: PendingIntent.CanceledException) {
+            Reply(texts.getString(R.string.reply_no_navigation))
+        }
     }
 
     private suspend fun open(name: String, texts: Resources): Reply {

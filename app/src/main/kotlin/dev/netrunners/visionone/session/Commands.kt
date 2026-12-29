@@ -37,6 +37,8 @@ sealed interface Command {
     data class Music(val action: MusicAction) : Command
     data class Open(val app: String) : Command
 
+    data object EndNavigation : Command
+
     /** Changes what the glasses show. The clock is also what is left when something ends. Navigation may take its place, unless [turns] says otherwise. */
     data class Show(val mode: Mode, val turns: Boolean? = null) : Command
 
@@ -53,7 +55,7 @@ sealed interface Command {
  */
 fun parseCommand(spoken: String, now: LocalDateTime, last: Command? = null): Command? {
     val text = Words(spoken)
-    return text.navigate() ?: text.show() ?: text.music() ?: text.call() ?: text.message() ?: text.alarm(now) ?: text.reminder(now) ?: parseTimer(spoken)?.let(Command::Timer)
+    return text.navigate() ?: text.endNavigation() ?: text.show() ?: text.music() ?: text.call() ?: text.message() ?: text.alarm(now) ?: text.reminder(now) ?: parseTimer(spoken)?.let(Command::Timer)
         ?: text.open() ?: text.steps() ?: text.weather(now) ?: text.followUp(now, last)
 }
 
@@ -101,6 +103,12 @@ private class Words(spoken: String) {
         // The maps know where that is.
         val home = words[place[0]] in HOME && place.size == 1
         return Command.Navigate(if (home) "home" else name, listOfNotNull(to, name).joinToString(" "), by)
+    }
+
+    /** "Skloni navigaciju" only means the glasses, see [show]. */
+    fun endNavigation(): Command.EndNavigation? {
+        val ends = starts("zaustav", "prekin", "ugas", "iskljuc", "zavrs", "otkaz", "stop", "end", "exit", "cancel", "finish", "quit") || word(0) == "turn" && word(1) == "off"
+        return Command.EndNavigation.takeIf { ends && words.size <= 4 && words.any { it.startsWith("navigacij") || it == "navigation" || it == "navigating" } }
     }
 
     fun show(): Command.Show? {

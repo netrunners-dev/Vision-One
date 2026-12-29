@@ -269,7 +269,8 @@ class Controller(
     /** For the assistant, whose own work ends with this. */
     private fun showSoon(wanted: Command.Show) {
         captionsGoOn = false
-        wanted.turns?.let { turnsAway.value = !it }
+        if (wanted.turns == true) turnsAway.value = false
+        if (wanted.turns == false) hideTurns()
         scope.launch { if (wanted.mode == Mode.Captions) startCaptions() else show(wanted.mode) }
     }
 
@@ -348,6 +349,12 @@ class Controller(
     fun setNavigation(turn: PhoneMessage.Navigation?) {
         if (turn == null) turnsAway.value = false
         this.turn.value = turn
+    }
+
+    /** Keeps the rest of the way off the glasses. Returns whether there is one. */
+    fun hideTurns(): Boolean {
+        turnsAway.value = turn.value != null
+        return turnsAway.value
     }
 
     fun sendTime() {

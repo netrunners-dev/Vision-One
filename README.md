@@ -133,8 +133,9 @@ Run the tests with `./gradlew testDebugUnitTest`.
 5. In the settings, pick the wake word, and allow what the glasses do while the phone is in your pocket. Without that, they cannot answer calls there.
 6. To turn the screen on with a look up, switch that on in the settings. The glasses ask you once to look straight ahead and then up.
 
-For navigation, the app reads the notification of Google Maps. From Android 16 on, the maps can show it as a Live Update that keeps the turns to itself.
-If the glasses show no turns, switch off **Live updates** in the notification settings of Maps. The app says so when it notices, and opens them.
+For navigation, the app reads the notification of Google Maps. That also works while Android 16 shows it as a Live Update, tried with version 25.36 of the maps.
+Newer versions may keep the turns to themselves then. If the glasses show none, switch off **Live updates** in the notification settings of Maps
+and start the navigation again. The app says so when it notices, and opens the settings.
 
 The glasses listen for the wake word on their own chip. Until they hear it, no sound leaves them.
 

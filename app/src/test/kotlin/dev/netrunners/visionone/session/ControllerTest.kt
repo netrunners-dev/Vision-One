@@ -176,6 +176,9 @@ class ControllerTest {
         settle()
         assertEquals(turn, glasses.sent.last())
 
+        controller.ask("Prikaži navigaciju")
+        settle()
+        assertEquals(turn, glasses.sent.last { it is PhoneMessage.Navigation || it is PhoneMessage.NavigationOver })
         // Whoever wants to see the clock does not get the next turn either, until there is another way.
         controller.ask("Prikaži sat")
         settle()
@@ -189,6 +192,19 @@ class ControllerTest {
         controller.setNavigation(turn)
         settle()
         assertEquals(turn, glasses.sent.last())
+    }
+
+    @Test
+    fun theClockHasNothingToHideWithoutAWay() = test { controller ->
+        controller.ask("Prikaži sat")
+        settle()
+        val turn = PhoneMessage.Navigation(close = false, 0, emptyList(), "200 m", listOf("21:45"), "Knez Mihailova")
+        controller.setNavigation(turn)
+        settle()
+        assertEquals(turn, glasses.sent.last())
+        assertTrue(controller.hideTurns())
+        settle()
+        assertEquals(PhoneMessage.NavigationOver, glasses.sent.last())
     }
 
     @Test

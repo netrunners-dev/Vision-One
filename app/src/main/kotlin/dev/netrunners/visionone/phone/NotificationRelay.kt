@@ -22,11 +22,15 @@ import androidx.core.os.BundleCompat
 import dev.netrunners.visionone.Graph
 import dev.netrunners.visionone.R
 import dev.netrunners.visionone.VisionOneApp
+import dev.netrunners.visionone.ai.toLatin
 import dev.netrunners.visionone.protocol.GlassesMessage.Gesture
+import dev.netrunners.visionone.serbian
 import java.text.Normalizer
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Shows the phone's notifications on the glasses. The user turns this on in the system's notification access settings. */
@@ -40,6 +44,9 @@ class NotificationRelay : NotificationListenerService() {
     /** The key of the notification that says where to turn. */
     private var guide: String? = null
     private val approach = Approach()
+
+    /** Leads back to the clock some time after they arrived. */
+    private var over: Job? = null
 
     override fun onListenerConnected() {
         graph.music.start()
@@ -77,16 +84,32 @@ class NotificationRelay : NotificationListenerService() {
     private fun follow(posted: StatusBarNotification): Boolean {
         val notification = posted.notification
         if (!posted.isOngoing || notification.category != Notification.CATEGORY_NAVIGATION && posted.packageName !in MAPS) return false
-        val directions = notification.directions(this) ?: return posted.key == guide
+        // Google writes Serbian directions in Cyrillic, also when the rest of the phone is in Latin letters.
+        val latin = serbian && !graph.settings.settings.value.cyrillic
+        val directions = notification.directions(this, latin, followed = posted.key == guide) ?: return posted.key == guide
         if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "$directions")
         guide = posted.key
+        // The maps have a single button, which ends it. Others may have some for other things.
+        graph.endNavigation = notification.actions?.singleOrNull()?.actionIntent?.takeIf { posted.packageName in MAPS }
         graph.hidesTurns.value = posted.packageName.takeIf { directions.hidden }
-        graph.controller.setNavigation(if (directions.hidden && directions.arrow.isEmpty()) null else approach.next(directions))
+        if (!directions.arrived) {
+            over?.cancel()
+            over = null
+        } else if (over == null) {
+            over = graph.scope.launch {
+                delay(1.minutes)
+                graph.controller.setNavigation(null)
+            }
+        }
+        if (over?.isCompleted != true) graph.controller.setNavigation(if (directions.hidden && directions.arrow.isEmpty()) null else approach.next(directions))
         return true
     }
 
     private fun arrive() {
+        over?.cancel()
+        over = null
         guide = null
+        graph.endNavigation = null
         graph.hidesTurns.value = null
         graph.controller.setNavigation(null)
     }
@@ -155,14 +178,17 @@ class NotificationRelay : NotificationListenerService() {
 }
 
 /** The texts are in other places while Android shows them as a live update. */
-private fun Notification.directions(context: Context): Directions? {
-    fun texts(vararg keys: String) = keys.mapNotNull { extras.getCharSequence(it)?.toString()?.takeIf(String::isNotBlank) }.distinct()
+private fun Notification.directions(context: Context, latin: Boolean, followed: Boolean): Directions? {
+    fun texts(vararg keys: String) =
+        keys.mapNotNull { extras.getCharSequence(it)?.toString()?.takeIf(String::isNotBlank) }.map { if (latin) it.toLatin() else it }.distinct()
     return readDirections(
         title = texts(Notification.EXTRA_TITLE, Notification.EXTRA_TITLE_BIG).firstOrNull().orEmpty(),
         text = texts(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT).firstOrNull().orEmpty(),
         trip = texts(Notification.EXTRA_SUB_TEXT, Notification.EXTRA_SUMMARY_TEXT, Notification.EXTRA_INFO_TEXT).joinToString("·"),
         short = texts("android.shortCriticalText").firstOrNull().orEmpty(),
         arrow = getLargeIcon()?.loadDrawable(context)?.takeIf { it.intrinsicWidth > 0 && it.intrinsicHeight > 0 }?.let(::arrow).orEmpty(),
+        followed = followed,
+        left = extras.getInt(Notification.EXTRA_PROGRESS_MAX).takeIf { it > 0 }?.let { it - extras.getInt(Notification.EXTRA_PROGRESS) },
     )
 }
 
