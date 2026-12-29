@@ -3,6 +3,7 @@ package dev.netrunners.visionone.phone
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -20,6 +21,7 @@ import android.provider.ContactsContract.CommonDataKinds.Phone as Numbers
 import android.telecom.TelecomManager
 import android.text.format.DateFormat
 import android.view.KeyEvent
+import androidx.core.net.toUri
 import dev.netrunners.visionone.R
 import dev.netrunners.visionone.SettingsStore
 import dev.netrunners.visionone.ai.Language
@@ -31,6 +33,7 @@ import dev.netrunners.visionone.session.Controller
 import dev.netrunners.visionone.session.MusicAction
 import dev.netrunners.visionone.session.Phone
 import dev.netrunners.visionone.session.Reply
+import dev.netrunners.visionone.session.Travel
 import dev.netrunners.visionone.session.named
 import dev.netrunners.visionone.session.placeNames
 import dev.netrunners.visionone.web.Forecast
@@ -81,6 +84,8 @@ class PhoneActions(
             is Command.Alarm -> alarm(command.at, texts)
             is Command.Reminder -> remind(command, texts)
             is Command.When -> Reply(texts.getString(if (command.what == null) R.string.reply_when_alarm else R.string.reply_when_reminder))
+            is Command.Where -> Reply(texts.getString(R.string.reply_where))
+            is Command.Navigate -> navigate(command, texts)
             is Command.Call -> call(command, texts)
             is Command.Message -> message(command, texts)
             is Command.Music -> music(command.action, texts)
@@ -204,6 +209,18 @@ class PhoneActions(
                 },
             ),
         )
+    }
+
+    /** The maps find the way, and the glasses follow their notification. */
+    private fun navigate(command: Command.Navigate, texts: Resources): Reply {
+        val mode = when (command.by) {
+            Travel.Walk -> "w"
+            Travel.Drive -> "d"
+            Travel.Cycle -> "b"
+        }
+        val locked = app.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val done = texts.getString(if (locked) R.string.reply_navigate_locked else R.string.reply_navigate, command.words)
+        return start(Intent(Intent.ACTION_VIEW, "google.navigation:q=${Uri.encode(command.place)}&mode=$mode".toUri()), texts, done)
     }
 
     private suspend fun open(name: String, texts: Resources): Reply {

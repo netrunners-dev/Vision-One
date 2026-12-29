@@ -68,6 +68,7 @@ The length of a message is known from its last frame. Receivers ignore unknown t
 | `0x14` | TIMER | `u32` seconds left (0 = stop), `text` label |
 | `0x15` | QUESTION | `u8` seconds to answer (0 = the question is over), `text` |
 | `0x16` | STEPS_TODAY | `u32` steps, shown on the clock (0 = none) |
+| `0x17` | NAVIGATION | `u8` flags: bit 0 = under way (without it the navigation is over), bit 1 = the turn is close; `u8` percent of the way to the turn; `u8` side of the arrow in blocks (0 = none), its blocks; `str8` distance to the turn, `str8` the rest of the trip, one part on each line; `text` street |
 | `0x20` | UPDATE | `u32` size of a new program in bytes (0 = stop) |
 
 Modes: `0` clock, `1` captions, `2` assistant, `3` music.
@@ -79,6 +80,9 @@ ASSISTANT states: `0` listening, `1` thinking, `2` answer text to append, `3` an
 NOTIFICATION is shown over the current mode and then the glasses return to it. TIMER also runs in every mode.
 
 QUESTION is shown over everything else, until it is answered with a GESTURE or its time is over. The answer then stays for a moment.
+
+NAVIGATION takes the place of the clock while it is under way. A turn that is close is shown over the other modes too, and keeps the screen on.
+The arrow is a square picture with one bit for each block, row by row from the top left, the first one in the highest bit of a byte. Rows follow each other without a gap, and the last byte is filled up with zeros. So the glasses can show any turn, and do not have to know what it is called.
 
 ### Glasses to phone
 

@@ -1,12 +1,21 @@
 package dev.netrunners.visionone
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.graphics.applyCanvas
+import androidx.core.graphics.createBitmap
 import dev.netrunners.visionone.ai.AiEngine
 import dev.netrunners.visionone.ai.EngineActivity
 import dev.netrunners.visionone.ai.Heard
@@ -95,6 +104,45 @@ private fun playDemoMusic(context: Context) = MediaSession(context, "demo").run 
     isActive = true
 }
 
+/** The notification of a navigation app, on the way from Trg republike to Kalemegdan. */
+private suspend fun demoWay(context: Context, how: String) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    manager.createNotificationChannel(NotificationChannel("way", "Navigation of the demo", NotificationManager.IMPORTANCE_LOW))
+    fun show(title: String?, text: String?, trip: String, arrow: Bitmap?) = manager.notify(
+        20,
+        Notification.Builder(context, "way").setSmallIcon(R.drawable.ic_timer).setCategory(Notification.CATEGORY_NAVIGATION).setOngoing(true)
+            .setContentTitle(title).setContentText(text).setSubText(trip).setLargeIcon(arrow).build(),
+    )
+    when (how) {
+        "stop" -> return manager.cancel(20)
+        "hidden" -> return show(null, null, "Arrive 21:45", null)
+    }
+    var left = 760
+    for ((length, turn, street) in listOf(Triple(180, 90f, "Knez Mihailova"), Triple(520, -45f, "Kalemegdan"), Triple(60, 0f, "Bulevar vojvode Bojovića"))) {
+        for (meters in length downTo 0 step 5) {
+            show("$meters m", street, "${left / 80 + 1} min · ${(left + 5) / 10 * 10} m · 21:45 ETA", demoArrow(turn))
+            left -= 5
+            delay(1000)
+        }
+    }
+    manager.cancel(20)
+}
+
+/** White on nothing, with the road that goes on in the background, like the arrows of maps. */
+private fun demoArrow(turn: Float): Bitmap = createBitmap(128, 128).applyCanvas {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        strokeWidth = 18f
+        style = Paint.Style.STROKE
+    }
+    if (turn != 0f) drawLine(64f, 74f, 64f, 14f, Paint(paint).apply { alpha = 90 })
+    drawLine(64f, 118f, 64f, 65f, paint)
+    rotate(turn, 64f, 74f)
+    drawLine(64f, 83f, 64f, 40f, paint)
+    paint.style = Paint.Style.FILL
+    drawPath(Path().apply { moveTo(64f, 8f); lineTo(92f, 44f); lineTo(36f, 44f); close() }, paint)
+}.copy(Bitmap.Config.HARDWARE, false)
+
 /** What somebody says next to the glasses of the demo. */
 private var demoWords: String? = null
 
@@ -104,6 +152,7 @@ private var demoWords: String? = null
  * With `--ez old true` they have an older program instead, which the app can replace.
  *
  * With `-a dev.netrunners.visionone.MOVE` it is `--es head tap`, `yes`, `no`, `off` or `on`, and `--ei steps 1200` walks that far.
+ * `--es way go` follows a way through Belgrade, `hidden` is one whose turns stay with the maps, and `stop` ends both.
  */
 private class DemoGlasses(private val context: Context, private val scope: CoroutineScope) : Glasses {
     override val state = MutableStateFlow<LinkState>(LinkState.Off)
@@ -111,6 +160,7 @@ private class DemoGlasses(private val context: Context, private val scope: Corou
     private var link: Job? = null
     private var lesson: Job? = null
     private var walked = 0L
+    private var way: Job? = null
     private val build = Program.forBoard(2, context.assets)?.build ?: 0
 
     init {
@@ -130,6 +180,10 @@ private class DemoGlasses(private val context: Context, private val scope: Corou
                     "no" -> events.emit(GlassesMessage.Gesture.No)
                     "off" -> connected { copy(worn = false) }
                     "on" -> connected { copy(worn = true) }
+                }
+                it.getStringExtra("way")?.let { how ->
+                    way?.cancel()
+                    way = scope.launch { demoWay(context, how) }
                 }
                 walked += it.getIntExtra("steps", 0)
                 events.emit(GlassesMessage.Steps(1, walked))

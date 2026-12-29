@@ -157,6 +157,41 @@ class ControllerTest {
     }
 
     @Test
+    fun turnsStayUntilTheWayIsOver() = test { controller ->
+        val turn = PhoneMessage.Navigation(close = false, 0, emptyList(), "200 m", listOf("21:45"), "Knez Mihailova")
+        controller.setNavigation(turn)
+        settle()
+        assertEquals(listOf<PhoneMessage>(turn), glasses.sent)
+        glasses.state.value = LinkState.Connecting
+        settle()
+        glasses.sent.clear()
+        glasses.state.value = connected
+        settle()
+        assertTrue(turn in glasses.sent)
+
+        settings.update { it.copy(navigation = false) }
+        settle()
+        assertEquals(PhoneMessage.NavigationOver, glasses.sent.last())
+        settings.update { it.copy(navigation = true) }
+        settle()
+        assertEquals(turn, glasses.sent.last())
+
+        // Whoever wants to see the clock does not get the next turn either, until there is another way.
+        controller.ask("Prikaži sat")
+        settle()
+        assertTrue(PhoneMessage.NavigationOver in glasses.sent)
+        glasses.sent.clear()
+        controller.setNavigation(turn.copy(distance = "150 m"))
+        settle()
+        assertEquals(emptyList<PhoneMessage>(), glasses.sent)
+        controller.setNavigation(null)
+        settle()
+        controller.setNavigation(turn)
+        settle()
+        assertEquals(turn, glasses.sent.last())
+    }
+
+    @Test
     fun aTimerGetsMoreTime() = test { controller ->
         controller.extendTimer(1.minutes)
         assertNull(controller.timer.value)

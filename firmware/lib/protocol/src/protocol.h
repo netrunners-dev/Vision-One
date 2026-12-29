@@ -29,6 +29,7 @@ enum class Type : uint8_t {
   Timer = 0x14,
   Question = 0x15,
   StepsToday = 0x16,
+  Navigation = 0x17,
   Update = 0x20,
   Info = 0x81,
   Status = 0x82,

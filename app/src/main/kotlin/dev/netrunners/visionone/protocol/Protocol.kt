@@ -2,6 +2,7 @@ package dev.netrunners.visionone.protocol
 
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import kotlin.math.sqrt
 
 /** The Vision One BLE protocol, see docs/protocol.md. Plain Kotlin, so it is tested on the JVM. */
 object Protocol {
@@ -48,6 +49,20 @@ sealed interface PhoneMessage {
     data class Question(val seconds: Int, val text: String = "") : PhoneMessage
     data class StepsToday(val steps: Int) : PhoneMessage
 
+    /**
+     * The next turn, with a way of [percent] behind the wearer since the one before. The [arrow] is a square of blocks, row by row,
+     * and the [trip] is what is left of the whole way, in up to three parts.
+     */
+    data class Navigation(
+        val close: Boolean,
+        val percent: Int,
+        val arrow: List<Boolean>,
+        val distance: String,
+        val trip: List<String>,
+        val street: String,
+    ) : PhoneMessage
+    data object NavigationOver : PhoneMessage
+
     /** A new program for the glasses of this many bytes follows. */
     data class Update(val size: Int) : PhoneMessage
 
@@ -66,6 +81,8 @@ sealed interface PhoneMessage {
         is LearnLook -> Body(0x07).u8(if (on) 1 else 0)
         is Question -> Body(0x15).u8(seconds.coerceIn(0, 255)).text(text)
         is StepsToday -> Body(0x16).u32(steps.toLong())
+        is Navigation -> Body(0x17).u8(flags(true, close)).u8(percent.coerceIn(0, 100)).blocks(arrow).str8(distance).str8(trip.joinToString("\n")).text(street)
+        NavigationOver -> Body(0x17).u8(0).u8(0).blocks(emptyList()).str8("").str8("")
         is Update -> Body(0x20).u32(size.toLong())
     }.bytes()
 }
@@ -218,6 +235,11 @@ private class Body(type: Int) {
     fun u32(v: Long) = u16(v.toInt()).u16((v shr 16).toInt())
     fun str8(v: String) = apply { v.utf8Prefix(255).let { u8(it.size); out.write(it, 0, it.size) } }
     fun text(v: String) = apply { v.utf8Prefix(Protocol.MAX_MESSAGE - out.size()).let { out.write(it, 0, it.size) } }
+
+    /** The length of a side, then a bit for each block. The first one is the highest bit. */
+    fun blocks(square: List<Boolean>) = u8(sqrt(square.size.toDouble()).toInt()).apply {
+        for (eight in square.chunked(8)) u8(eight.foldIndexed(0) { i, all, on -> if (on) all or (0x80 shr i) else all })
+    }
     fun bytes(): ByteArray = out.toByteArray()
 }
 

@@ -7,17 +7,24 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.graphics.drawable.toBitmap
+import androidx.core.graphics.scale
 import androidx.core.os.BundleCompat
 import dev.netrunners.visionone.Graph
 import dev.netrunners.visionone.R
 import dev.netrunners.visionone.VisionOneApp
 import dev.netrunners.visionone.protocol.GlassesMessage.Gesture
 import java.text.Normalizer
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -30,10 +37,22 @@ class NotificationRelay : NotificationListenerService() {
     /** Questions on the glasses about calls that ring, by the key of their notification. */
     private val ringing = mutableMapOf<String, Job>()
 
-    override fun onListenerConnected() = graph.music.start()
-    override fun onListenerDisconnected() = graph.music.stop()
+    /** The key of the notification that says where to turn. */
+    private var guide: String? = null
+    private val approach = Approach()
+
+    override fun onListenerConnected() {
+        graph.music.start()
+        activeNotifications.orEmpty().forEach(::follow)
+    }
+
+    override fun onListenerDisconnected() {
+        graph.music.stop()
+        arrive()
+    }
 
     override fun onNotificationPosted(posted: StatusBarNotification, ranking: RankingMap) {
+        if (follow(posted)) return
         if (!posted.isIncomingCall) ringing.remove(posted.key)?.cancel()
         if (!posted.isWorthShowing(ranking)) return
         val extras = posted.notification.extras
@@ -54,7 +73,26 @@ class NotificationRelay : NotificationListenerService() {
         if (posted.isIncomingCall) ringing[posted.key] = job
     }
 
+    /** Returns whether it was about a way. */
+    private fun follow(posted: StatusBarNotification): Boolean {
+        val notification = posted.notification
+        if (!posted.isOngoing || notification.category != Notification.CATEGORY_NAVIGATION && posted.packageName !in MAPS) return false
+        val directions = notification.directions(this) ?: return posted.key == guide
+        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "$directions")
+        guide = posted.key
+        graph.hidesTurns.value = posted.packageName.takeIf { directions.hidden }
+        graph.controller.setNavigation(if (directions.hidden && directions.arrow.isEmpty()) null else approach.next(directions))
+        return true
+    }
+
+    private fun arrive() {
+        guide = null
+        graph.hidesTurns.value = null
+        graph.controller.setNavigation(null)
+    }
+
     override fun onNotificationRemoved(removed: StatusBarNotification) {
+        if (removed.key == guide) arrive()
         filter.forget(removed.key)
         ringing.remove(removed.key)?.cancel()
     }
@@ -105,11 +143,37 @@ class NotificationRelay : NotificationListenerService() {
     }
 
     companion object {
+        private const val TAG = "Navigation"
         private val RINGS = 45.seconds
+
+        /** They do not all say that they navigate. */
+        private val MAPS = setOf("com.google.android.apps.maps", "com.google.android.apps.mapslite")
 
         fun isAllowed(context: Context) = context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
         fun component(context: Context) = ComponentName(context, NotificationRelay::class.java)
     }
+}
+
+/** The texts are in other places while Android shows them as a live update. */
+private fun Notification.directions(context: Context): Directions? {
+    fun texts(vararg keys: String) = keys.mapNotNull { extras.getCharSequence(it)?.toString()?.takeIf(String::isNotBlank) }.distinct()
+    return readDirections(
+        title = texts(Notification.EXTRA_TITLE, Notification.EXTRA_TITLE_BIG).firstOrNull().orEmpty(),
+        text = texts(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT).firstOrNull().orEmpty(),
+        trip = texts(Notification.EXTRA_SUB_TEXT, Notification.EXTRA_SUMMARY_TEXT, Notification.EXTRA_INFO_TEXT).joinToString("·"),
+        short = texts("android.shortCriticalText").firstOrNull().orEmpty(),
+        arrow = getLargeIcon()?.loadDrawable(context)?.takeIf { it.intrinsicWidth > 0 && it.intrinsicHeight > 0 }?.let(::arrow).orEmpty(),
+    )
+}
+
+private fun arrow(picture: Drawable): List<Boolean> {
+    // Some pictures are in the memory of the graphics chip, where nobody can read them.
+    val bitmap = ((picture as? BitmapDrawable)?.bitmap ?: picture.toBitmap()).copy(Bitmap.Config.ARGB_8888, false)
+    val scale = 96f / maxOf(bitmap.width, bitmap.height)
+    val small = bitmap.scale((bitmap.width * scale).roundToInt().coerceAtLeast(1), (bitmap.height * scale).roundToInt().coerceAtLeast(1))
+    val pixels = IntArray(small.width * small.height)
+    small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
+    return arrow(pixels, small.width)
 }
 
 /** Apps post the same notification again when only its progress or time changed. Those are not shown twice. */

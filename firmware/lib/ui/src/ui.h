@@ -42,7 +42,7 @@ class Ui {
   bool rotated() const { return rotated_; }
 
  private:
-  enum class View : uint8_t { None, Passkey, Update, Look, Question, TimerDone, Notification, Clock, Captions, Listening, Thinking, Answer, Music };
+  enum class View : uint8_t { None, Passkey, Update, Look, Question, TimerDone, Notification, Navigation, Clock, Captions, Listening, Thinking, Answer, Music };
 
   struct Line {
     uint16_t id;
@@ -73,8 +73,11 @@ class Ui {
   void drawThinking(Canvas& c, uint32_t now);
   void drawMusic(Canvas& c, uint32_t now);
   void drawNotification(Canvas& c, uint32_t now);
+  void drawNavigation(Canvas& c, uint32_t now);
   int drawTimerBadge(Canvas& c, uint32_t now);
+  int timerBadgeWidth(uint32_t now) const;
   std::u32string dateText(uint32_t days) const;
+  bool waiting() const { return mode_ == Mode::Assistant && (assistant_ == AssistantState::Listening || assistant_ == AssistantState::Thinking); }
   uint32_t unixNow(uint32_t now) const { return timeBase_ + (now - timeAt_) / 1000; }
 
   bool dirty_ = true;
@@ -114,6 +117,14 @@ class Ui {
   bool asking_ = false, answered_ = false, yes_ = false;
   uint32_t askAt_ = 0, askUntil_ = 0;
   std::vector<std::u32string> question_;
+
+  // Whether the turn is close, and whether the wearer would rather see something else.
+  bool navigating_ = false, turnClose_ = false, turnAway_ = false;
+  uint32_t turnAt_ = 0;  // when they last came closer to it
+  uint8_t turnPart_ = 0, arrowSide_ = 0;
+  std::vector<uint8_t> arrow_;
+  std::u32string turnDistance_, turnUnit_;
+  std::vector<std::u32string> street_, trip_;
 
   bool playing_ = false;
   uint16_t position_ = 0, duration_ = 0;

@@ -1,6 +1,8 @@
 package dev.netrunners.visionone.ui
 
 import android.Manifest
+import android.content.Intent
+import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -81,6 +83,7 @@ import dev.netrunners.visionone.glasses.LinkState
 import dev.netrunners.visionone.label
 import dev.netrunners.visionone.localized
 import dev.netrunners.visionone.phone.Reminder
+import dev.netrunners.visionone.phone.appName
 import dev.netrunners.visionone.protocol.Mode
 import dev.netrunners.visionone.session.MusicAction
 import dev.netrunners.visionone.session.RunningTimer
@@ -410,6 +413,23 @@ private fun PermissionQuestions(graph: Graph) {
     LaunchedEffect(wanted) { if (wanted.isNotEmpty()) launcher.launch(wanted.toTypedArray()) }
 }
 
+/** Newer phones may only let the maps themselves say where to turn, until the user changes that. */
+@Composable
+private fun HiddenTurns(graph: Graph) {
+    val context = LocalContext.current
+    val app by graph.hidesTurns.collectAsStateWithLifecycle()
+    val settings by graph.settings.settings.collectAsStateWithLifecycle()
+    val source = app?.takeIf { settings.navigation } ?: return
+    Tile(Modifier.padding(horizontal = Space.Edge).padding(top = Space.Gap).fillMaxWidth(), padding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.turns_hidden, context.appName(source)), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            BlockButton(stringResource(R.string.change), color = Red) {
+                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, source))
+            }
+        }
+    }
+}
+
 @Composable
 private fun NewProgram(graph: Graph) {
     val program by graph.newProgram.collectAsStateWithLifecycle()
@@ -437,6 +457,7 @@ private fun Notices(graph: Graph) {
         }
     }
     NewProgram(graph)
+    HiddenTurns(graph)
     val activity by graph.controller.engine.activity.collectAsStateWithLifecycle()
     val problem by graph.controller.problem.collectAsStateWithLifecycle()
     LaunchedEffect(problem) {

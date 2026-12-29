@@ -51,7 +51,7 @@ class Assistant(
     private val audio: () -> Flow<ByteArray>,
     private val send: (PhoneMessage) -> Unit,
     private val startTimer: (TimerRequest) -> Unit,
-    private val show: (Mode) -> Unit,
+    private val show: (Command.Show) -> Unit,
     private val confirm: suspend (question: String, within: Duration) -> Gesture?,
     private val now: () -> LocalDateTime,
     private val log: (Throwable) -> Unit,
@@ -76,7 +76,7 @@ class Assistant(
                 return@guarded enter(Phase.Idle)
             }
             answer(question, language)
-        } while (last is Command.When)
+        } while (last is Command.Unfinished)
     }
 
     suspend fun ask(question: String, language: Language) = guarded { answer(question.trim(), language) }
@@ -150,7 +150,7 @@ class Assistant(
         val text = if (language == Language.Serbian && settings.current().cyrillic) reply.text.toCyrillic() else reply.text
         add(Message(fromUser = false, text, reply.sources, reply.choices, command = true))
         _chat.update { it.copy(phase = Phase.Idle) }
-        if (command is Command.Show) return show(command.mode)
+        if (command is Command.Show) return show(command)
         send(PhoneMessage.Assistant(AssistantState.Append, text))
         send(PhoneMessage.Assistant(AssistantState.Done))
         pick(reply.choices)?.let { run(it.command, it.label, language) }

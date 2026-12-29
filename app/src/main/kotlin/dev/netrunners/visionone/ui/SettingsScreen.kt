@@ -99,6 +99,7 @@ fun SettingsPage(graph: Graph) {
             SwitchRow(stringResource(R.string.notifications_show), settings.notifications, stringResource(R.string.notifications_on_hint)) { on ->
                 update { it.copy(notifications = on) }
             }
+            SwitchRow(stringResource(R.string.navigation), settings.navigation, stringResource(R.string.navigation_hint)) { on -> update { it.copy(navigation = on) } }
             if (!settings.notifications) return@Section
             for ((name, source) in settings.seenApps.map { context.appName(it) to it }.sortedBy { it.first.lowercase() }) {
                 SwitchRow(name, source !in settings.mutedApps) { on ->

@@ -26,6 +26,9 @@ constexpr int kNoteTop = 23, kNoteBottom = 72;
 constexpr int kBadgeHeight = 18;           // text starts below a running timer
 constexpr int kEdge = 3;                   // everything but text to read keeps away from the sides
 constexpr int kRing = 16;                  // the ring of a timer, with the space next to it
+constexpr int kArrow = 48;                 // the arrow of a turn
+constexpr int kTripRow = 59;
+constexpr uint32_t kTurnMs = 20000;
 
 bool reached(uint32_t now, uint32_t when) { return static_cast<int32_t>(now - when) >= 0; }
 
@@ -106,7 +109,7 @@ std::u32string displayText(const std::string& utf8) {
   std::u32string out;
   for (size_t pos = 0; pos < utf8.size();) {
     char32_t c = utf8Next(utf8, pos);
-    if (c == '\n' || c == '\r' || c == '\t' || c == 0xA0) c = ' ';
+    if (c == '\n' || c == '\r' || c == '\t' || c == 0xA0 || (c >= 0x2000 && c <= 0x200A) || c == 0x202F) c = ' ';
     const bool hidden = c < 0x20 || c == 0x7F || (c >= 0x200B && c <= 0x200F) || (c >= 0xFE00 && c <= 0xFE0F) ||
                         (c >= 0x2600 && c <= 0x27BF) || c >= 0x1F000;
     if (hidden || (c == ' ' && (out.empty() || out.back() == ' '))) continue;
@@ -165,7 +168,7 @@ void Ui::setConnected(bool connected, uint32_t now) {
     captionTop_ = 0;
     answer_.clear();
     answerView_.restart(now);
-    notifying_ = asking_ = false;
+    notifying_ = asking_ = navigating_ = false;
   }
   touch(now);
 }
@@ -200,6 +203,9 @@ bool Ui::tap(uint32_t now) {
   switch (view()) {
     case View::TimerDone: timerDone_ = false; return true;
     case View::Notification: notifying_ = false; return true;
+    case View::Navigation:
+      if (mode_ == Mode::Clock) return false;
+      return turnAway_ = true;  // back to what it covers
     case View::Passkey:
     case View::Update:
     case View::Look: return true;  // there is nothing to change
@@ -232,6 +238,7 @@ void Ui::enter(Mode mode, uint32_t now) {
     answer_.clear();
     answerView_.restart(now);
     assistant_ = AssistantState::Listening;
+    turnAway_ = turnClose_;  // it does not cover what somebody opens in front of it
   }
   mode_ = mode;
 }
@@ -240,7 +247,9 @@ bool Ui::screenOn(uint32_t now) const {
   if (passkey_ >= 0 || update_ >= 0) return true;
   if (!worn_) return false;
   // Nobody should have to guess whether the assistant still listens or thinks.
-  if (mode_ == Mode::Assistant && (assistant_ == AssistantState::Listening || assistant_ == AssistantState::Thinking)) return true;
+  if (waiting()) return true;
+  // Whoever walks up to a turn sees it all the way, and whoever stands in front of it does not need the light.
+  if (view() == View::Navigation && turnClose_ && now - turnAt_ < kTurnMs) return true;
   return screenOff_ == 0 || asking_ || notifying_ || timerDone_ || now - lastActivity_ < screenOff_ * 1000u;
 }
 
@@ -360,6 +369,41 @@ void Ui::onMessage(const std::vector<uint8_t>& message, uint32_t now) {
       if (r.ok() && steps != steps_) steps_ = steps, dirty_ = true;
       return;
     }
+    case Type::Navigation: {
+      const uint8_t flags = r.u8(), part = r.u8(), side = r.u8();
+      std::vector<uint8_t> arrow((side * side + 7) / 8);
+      for (uint8_t& eight : arrow) eight = r.u8();
+      const std::u32string distance = displayText(r.str8());
+      const std::string trip = r.str8();
+      const std::u32string street = displayText(r.text());
+      if (!r.ok() || side > kArrow) return;
+      dirty_ = true;
+      if (!(flags & 1)) {
+        navigating_ = false;
+        return;
+      }
+      const int width = kWidth - 2 * kEdge - (side ? kArrow + 8 : 0);
+      std::vector<std::u32string> rows = wrap(street, kText.width(street) <= width ? kText : kSmall, width);
+      const size_t most = distance.empty() ? 3 : 2;
+      if (rows.size() > most) rows[most - 1] = fit(rows[most - 1] + U" " + rows[most], kSmall, width), rows.resize(most);
+      // A new turn is worth a look, and so is one that comes close. The distance alone is not.
+      const bool turned = !navigating_ || arrow != arrow_ || rows != street_, close = flags & 2;
+      if (turned) turnAway_ = false;
+      if (turned && shown_ == View::Navigation) shown_ = View::None;  // it enters like the first one
+      if (turned || (close && !turnClose_)) touch(now);
+      navigating_ = true, turnClose_ = close, turnPart_ = std::min<uint8_t>(part, 100);
+      arrowSide_ = side, arrow_ = arrow, street_ = rows;
+      const size_t gap = distance.rfind(' ');
+      const std::u32string number = distance.substr(0, gap);
+      if (turned || number != turnDistance_) turnAt_ = now;
+      turnDistance_ = number, turnUnit_ = gap == std::u32string::npos ? U"" : distance.substr(gap + 1);
+      trip_.clear();
+      for (size_t at = 0, end; at < trip.size(); at = end + 1) {
+        end = std::min(trip.find('\n', at), trip.size());
+        if (const std::u32string one = displayText(trip.substr(at, end - at)); !one.empty()) trip_.push_back(one);
+      }
+      return;
+    }
     default:
       return;
   }
@@ -372,6 +416,7 @@ Ui::View Ui::view() const {
   if (asking_) return View::Question;
   if (timerDone_) return View::TimerDone;
   if (notifying_) return View::Notification;
+  if (navigating_ && (mode_ == Mode::Clock || (turnClose_ && !turnAway_ && !waiting()))) return View::Navigation;
   switch (mode_) {
     case Mode::Clock: return View::Clock;
     case Mode::Captions: return captions_.empty() ? View::Listening : View::Captions;
@@ -426,6 +471,7 @@ bool Ui::render(Canvas& c, uint32_t now) {
     case View::Thinking: drawThinking(c, now); break;
     case View::Answer: drawScroller(c, answerView_, kText, timing_ ? kBadgeHeight : 0, kHeight, assistant_ == AssistantState::Error ? kRed : kWhite, now); break;
     case View::Music: drawMusic(c, now); break;
+    case View::Navigation: drawNavigation(c, now); break;
     case View::None: break;
   }
   if (timing_) drawTimerBadge(c, now);
@@ -636,7 +682,7 @@ void Ui::drawMusic(Canvas& c, uint32_t now) {
   blockBar(c, 54, 4, static_cast<float>(at) / duration_);
   const std::u32string total = clockText(duration_);
   // A running timer sits between the two times. When all three do not fit, the timer matters more.
-  const int middle = timing_ ? kSmall.width(clockText((timerEnd_ - now + 999) / 1000)) + kRing : 0;
+  const int middle = timerBadgeWidth(now);
   if (2 * (kEdge + kSmall.width(total) + 4) + middle <= kWidth) {
     c.text(kSmall, kEdge, 62, clockText(at), kGrey);
     c.text(kSmall, kWidth - kEdge - kSmall.width(total), 62, total, kGrey);
@@ -655,13 +701,52 @@ void Ui::drawNotification(Canvas& c, uint32_t now) {
   redrawIn(now, std::min<uint32_t>(60, notifyUntil_ - now));
 }
 
+// The arrow, how far it is and where to, and at the bottom what is left of the trip.
+void Ui::drawNavigation(Canvas& c, uint32_t now) {
+  const bool words = !turnDistance_.empty() || !street_.empty();
+  if (arrowSide_ > 0) {
+    const int size = kArrow / arrowSide_, x = words ? kEdge : (kWidth - kArrow) / 2;
+    const uint8_t alpha = turnClose_ ? 255 - std::lround(170 * pulse(now, 900)) : 255;  // it beats when it is time
+    for (int i = 0; i < arrowSide_ * arrowSide_; ++i)
+      if (arrow_[i / 8] >> (7 - i % 8) & 1) c.rect(x + i % arrowSide_ * size, 4 + i / arrowSide_ * size, size, size, kWhite, alpha);
+    if (turnClose_) redrawIn(now, kFrameMs);
+  }
+  const int left = arrowSide_ > 0 ? kEdge + kArrow + 8 : kEdge;
+  const int width = kWidth - kEdge - left, unit = left + kCode.width(turnDistance_) + 1;
+  if (kCode.has(turnDistance_) && unit + kText.width(turnUnit_) <= left + width) {
+    c.text(kCode, left, 0, turnDistance_, kWhite);
+    c.text(kText, unit, 8, turnUnit_, kGrey);
+  } else {
+    c.text(kText, left, 6, fit(turnDistance_ + U" " + turnUnit_, kText, width), kWhite);
+  }
+  const int rows = street_.size();
+  const bool large = rows == 1 && kText.width(street_[0]) <= width;
+  int y = large ? 31 : 28;
+  if (turnDistance_.empty()) y = 28 - (large ? kText.line : rows * kSmall.line) / 2;  // next to the middle of the arrow
+  for (const auto& row : street_) c.text(large ? kText : kSmall, left, y, row, kSoft), y += kSmall.line;
+
+  // A running timer sits between what is left and the time of arrival. What does not fit next to it stays away.
+  const int middle = timerBadgeWidth(now), half = (kWidth - middle) / 2;
+  const auto room = [&](const std::u32string& s) { return kEdge + kSmall.width(s) + 4 <= half; };
+  if (!trip_.empty() && room(trip_.front())) c.text(kSmall, kEdge, kTripRow, trip_.front(), kGrey);
+  if (trip_.size() > 1 && room(trip_.back())) c.text(kSmall, kWidth - kEdge - kSmall.width(trip_.back()), kTripRow, trip_.back(), kGrey);
+  if (trip_.size() > 2 && !timing_) {
+    const int from = kEdge + kSmall.width(trip_.front()), to = kWidth - kEdge - kSmall.width(trip_.back()), width = kSmall.width(trip_[1]);
+    if (width + 12 <= to - from) c.text(kSmall, (from + to - width) / 2, kTripRow, trip_[1], kGrey);
+  }
+  blockBar(c, 77, 2, turnPart_ / 100.0f);
+}
+
+int Ui::timerBadgeWidth(uint32_t now) const { return timing_ ? kSmall.width(clockText((timerEnd_ - now + 999) / 1000)) + kRing : 0; }
+
 // Returns where it ends.
 int Ui::drawTimerBadge(Canvas& c, uint32_t now) {
   const uint32_t left = timerEnd_ - now;
   const std::u32string text = clockText((left + 999) / 1000);
-  const int width = kSmall.width(text) + kRing;
-  const int x = shown_ == View::Clock ? kEdge : shown_ == View::Music ? (kWidth - width) / 2 : kWidth - kEdge - width;
-  const int y = shown_ == View::Clock || shown_ == View::Music ? 62 : 0;
+  const int width = timerBadgeWidth(now);
+  const bool middle = shown_ == View::Music || shown_ == View::Navigation;
+  const int x = shown_ == View::Clock ? kEdge : middle ? (kWidth - width) / 2 : kWidth - kEdge - width;
+  const int y = shown_ == View::Navigation ? kTripRow : shown_ == View::Clock || middle ? 62 : 0;
   const int lit = std::ceil(8.0f * left / (timerEnd_ - timerStart_));
   blockRing(c, x, y + 3, 3, 1, (1 << lit) - 1);
   c.text(kSmall, x + kRing, y, text, kWhite);

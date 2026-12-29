@@ -130,17 +130,42 @@ class CommandsTest {
     }
 
     @Test
+    fun navigation() {
+        fun way(place: String, words: String, by: Travel, vararg spoken: String) = spoken.forEach { assertEquals(it, Command.Navigate(place, words, by), parse(it)) }
+        way(
+            "Kalemegdana", "do Kalemegdana", Travel.Walk,
+            "Vodi me do Kalemegdana", "Možeš li da me odvedeš do Kalemegdana?", "Navigacija do Kalemegdana", "Pokreni navigaciju do Kalemegdana",
+            "Kako da stignem do Kalemegdana?", "Pokaži mi put do Kalemegdana", "Vodi me peške do Kalemegdana", "Води ме до Калемегдана",
+        )
+        way("Niš", "u Niš", Travel.Drive, "Vodi me u Niš kolima", "Vodi me kolima u Niš", "Navigiraj autom u Niš")
+        way("Bulevar kralja Aleksandra 73", "na Bulevar kralja Aleksandra 73", Travel.Cycle, "Vodi me biciklom na Bulevar kralja Aleksandra 73")
+        way("the station", "to the station", Travel.Walk, "Take me to the station", "How do I get to the station?", "Give me directions to the station", "Navigate to the station on foot")
+        way("the airport", "to the airport", Travel.Drive, "Take me to the airport by car")
+        way("Kalemegdan", "Kalemegdan", Travel.Walk, "Navigacija Kalemegdan")
+        way("home", "kući", Travel.Walk, "Vodi me kući")
+        way("home", "home", Travel.Drive, "Take me home by car")
+        for (spoken in listOf("Navigacija", "Pokreni navigaciju", "Take me", "Navigate")) assertEquals(spoken, Command.Where(Travel.Walk), parse(spoken))
+        assertEquals(Command.Navigate("Niša", "do Niša", Travel.Drive), parseCommand("Do Niša", now, Command.Where(Travel.Drive)))
+        assertEquals(Command.Navigate("Muzej Nikole Tesle", "Muzej Nikole Tesle", Travel.Walk), parseCommand("Muzej Nikole Tesle", now, Command.Where(Travel.Walk)))
+        for (spoken in listOf("Kako da dođem na ideju?", "Kako da dođem u formu?", "How do I get to know people?", "How do I get rid of ants?", "Put svile", "Vodič kroz Beograd", "Vodi računa o zdravlju", "Take me seriously")) assertNull(spoken, parse(spoken))
+    }
+
+    @Test
     fun `what the glasses show`() {
         for (spoken in listOf("Pokreni titlove", "Uključi prevod", "Titlovi", "Prikaži titlove", "Start captions", "Turn on the subtitles", "Покрени титлове")) {
             assertEquals(spoken, Command.Show(Mode.Captions), parse(spoken))
         }
-        for (spoken in listOf("Ugasi titlove", "Zaustavi prevod", "Stop captions", "Turn off the subtitles", "Prikaži sat", "Skloni to", "Hide")) {
+        for (spoken in listOf("Ugasi titlove", "Zaustavi prevod", "Stop captions", "Turn off the subtitles", "Skloni to", "Hide")) {
             assertEquals(spoken, Command.Show(Mode.Clock), parse(spoken))
         }
+        for (spoken in listOf("Prikaži sat", "Show the clock", "Zaustavi navigaciju", "Skloni navigaciju", "Stop navigation", "Hide the directions")) {
+            assertEquals(spoken, Command.Show(Mode.Clock, turns = false), parse(spoken))
+        }
+        assertEquals(Command.Show(Mode.Clock, turns = true), parse("Prikaži navigaciju"))
         assertEquals(Command.Show(Mode.Music), parse("Prikaži muziku"))
         assertEquals(Command.Music(MusicAction.Play), parse("Pokreni muziku"))
         assertEquals(Command.Music(MusicAction.Pause), parse("Zaustavi muziku"))
-        for (spoken in listOf("Šta su titlovi?", "Pokaži mi put do stanice", "Kako da uključim titlove na televizoru?")) assertNull(spoken, parse(spoken))
+        for (spoken in listOf("Šta su titlovi?", "Kako da uključim titlove na televizoru?")) assertNull(spoken, parse(spoken))
     }
 
     @Test

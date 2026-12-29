@@ -28,6 +28,7 @@ import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -78,6 +79,9 @@ class Graph(app: Application) {
         log = { Log.w("VisionOne", it) },
     )
     val music: MusicRelay = MusicRelay(app, controller)
+
+    /** The package of a navigation app that is under way, but does not say where to turn. */
+    val hidesTurns = MutableStateFlow<String?>(null)
 
     /** A newer program for the connected glasses, when the app has one. */
     val newProgram: StateFlow<Program?> = glasses.state

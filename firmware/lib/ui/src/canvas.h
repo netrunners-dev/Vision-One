@@ -34,7 +34,7 @@ extern const Font kSmall;  // secondary text
 extern const Font kText;   // reading text, four lines
 // The brand font, for large numbers and titles. It has capitals in place of small letters, and no Cyrillic.
 extern const Font kClock;  // digits, 30 pixels high
-extern const Font kCode;   // digits, 20 pixels high, and the letters of ONE
+extern const Font kCode;   // numbers, 20 pixels high, and the letters of ONE
 extern const Font kTitle;  // 12 pixels high
 
 constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return (r & 0xF8) << 8 | (g & 0xFC) << 3 | b >> 3; }

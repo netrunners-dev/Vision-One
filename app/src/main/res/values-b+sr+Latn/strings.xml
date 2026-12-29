@@ -69,6 +69,10 @@
     <string name="notifications_show">Prikaži na naočarama</string>
     <string name="notifications_off_hint">Dozvoli pristup obaveštenjima da bi poruke i muzika stizale na naočare.</string>
     <string name="notifications_on_hint">Nove poruke ostaju nekoliko sekundi.</string>
+    <string name="navigation">Navigacija</string>
+    <string name="navigation_hint">Skretanja iz Google mapa umesto sata.</string>
+    <string name="turns_hidden">Aplikacija %s krije skretanja. Isključi joj „Novosti uživo“.</string>
+    <string name="change">Promeni</string>
     <string name="on_the_phone">Na telefonu</string>
     <string name="live">U statusnoj traci</string>
     <string name="live_hint">Titlovi, tajmer i ažuriranje. Android tada dodaje i svoj red iznad naše kartice.</string>
@@ -138,6 +142,7 @@
     <string-array name="examples">
         <item>Kakvo je vreme?</item>
         <item>Probudi me u 7</item>
+        <item>Vodi me do Kalemegdana</item>
         <item>Podseti me u 18 da kupim hleb</item>
         <item>Ko je gradonačelnik Niša?</item>
     </string-array>
@@ -159,6 +164,9 @@
     <string name="reply_no_app">Ne nalazim aplikaciju „%s“.</string>
     <string name="reply_no_app_for_this">Nijedna aplikacija na telefonu ne može ovo da uradi.</string>
     <string name="reply_open_app">Prvo otvori aplikaciju na telefonu, pa pitaj ponovo.</string>
+    <string name="reply_navigate">Tražim put: %s.</string>
+    <string name="reply_navigate_locked">Otključaj telefon, pa krećemo: %s.</string>
+    <string name="reply_where">Kuda?</string>
     <string name="reply_show">Važi.</string>
     <plurals name="reply_steps">
         <item quantity="one">Danas: %s korak.</item>

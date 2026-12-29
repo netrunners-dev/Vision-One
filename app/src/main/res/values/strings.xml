@@ -69,6 +69,10 @@
     <string name="notifications_show">Show on the glasses</string>
     <string name="notifications_off_hint">Allow notification access to see messages and music on the glasses.</string>
     <string name="notifications_on_hint">New messages stay for a few seconds.</string>
+    <string name="navigation">Navigation</string>
+    <string name="navigation_hint">Turns of Google Maps in place of the clock.</string>
+    <string name="turns_hidden">%s keeps its turns to itself. Turn off “Live updates” for it.</string>
+    <string name="change">Change</string>
     <string name="on_the_phone">On the phone</string>
     <string name="live">In the status bar</string>
     <string name="live_hint">Captions, timer and updates. Android then adds a row of its own above our card.</string>
@@ -140,6 +144,7 @@
     <string-array name="examples">
         <item>What\'s the weather?</item>
         <item>Wake me up at 7</item>
+        <item>Take me to the station</item>
         <item>Remind me at 6 pm to buy bread</item>
         <item>How tall is the Eiffel Tower?</item>
     </string-array>
@@ -162,6 +167,9 @@
     <string name="reply_no_app">I can’t find an app called “%s”.</string>
     <string name="reply_no_app_for_this">No app on the phone can do this.</string>
     <string name="reply_open_app">Open the app on the phone first, then ask again.</string>
+    <string name="reply_navigate">Finding the way: %s.</string>
+    <string name="reply_navigate_locked">Unlock the phone, then we can go: %s.</string>
+    <string name="reply_where">Where to?</string>
     <string name="reply_show">OK.</string>
     <plurals name="reply_steps">
         <item quantity="one">%s step today.</item>

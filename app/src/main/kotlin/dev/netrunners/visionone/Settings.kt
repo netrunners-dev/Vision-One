@@ -30,6 +30,8 @@ data class Settings(
     /** Packages that have sent a notification, and those the user turned off. */
     val seenApps: Set<String> = emptySet(),
     val mutedApps: Set<String> = emptySet(),
+    /** Whether the turns of a navigation app take the place of the clock. */
+    val navigation: Boolean = true,
     /** What people around speak, and what the user speaks to the assistant. */
     val spoken: Language = Language.English,
     val spokenByUser: Language = Language.Serbian,
@@ -99,6 +101,7 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
             notifications = p[NOTIFICATIONS] ?: default.notifications,
             seenApps = p[SEEN_APPS] ?: default.seenApps,
             mutedApps = p[MUTED_APPS] ?: default.mutedApps,
+            navigation = p[NAVIGATION] ?: default.navigation,
             spoken = Language.entries.firstOrNull { it.code == p[SPOKEN] } ?: default.spoken,
             spokenByUser = Language.entries.firstOrNull { it.code == p[SPOKEN_BY_USER] } ?: default.spokenByUser,
             translate = p[TRANSLATE] ?: default.translate,
@@ -130,6 +133,7 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
         set(NOTIFICATIONS, s.notifications)
         set(SEEN_APPS, s.seenApps)
         set(MUTED_APPS, s.mutedApps)
+        set(NAVIGATION, s.navigation)
         set(SPOKEN, s.spoken.code)
         set(SPOKEN_BY_USER, s.spokenByUser.code)
         set(TRANSLATE, s.translate)
@@ -159,6 +163,7 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
         val NOTIFICATIONS = booleanPreferencesKey("notifications")
         val SEEN_APPS = stringSetPreferencesKey("seen_apps")
         val MUTED_APPS = stringSetPreferencesKey("muted_apps")
+        val NAVIGATION = booleanPreferencesKey("navigation")
         val SPOKEN = stringPreferencesKey("spoken")
         val SPOKEN_BY_USER = stringPreferencesKey("spoken_by_user")
         val TRANSLATE = booleanPreferencesKey("translate")

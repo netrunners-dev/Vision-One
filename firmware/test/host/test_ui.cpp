@@ -1,5 +1,6 @@
 // Host tests for the glasses UI. With a path as argument it also records frames for tools/preview.py.
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 
@@ -33,6 +34,25 @@ static Bytes music(bool playing, const char* artist, const char* title) {
   return Writer(Type::Music).u8(playing).u16(83).u16(200).str8(artist).text(title).bytes();
 }
 
+// An arrow to the left, 24 blocks wide.
+static bool arrowBlock(int x, int y) {
+  const bool stem = x >= 14 && x < 19 && y >= 8 && y < 23, bar = x >= 7 && x < 19 && y >= 8 && y < 13;
+  return stem || bar || (x >= 1 && x < 9 && std::abs(2 * y - 20) <= 2 * (x - 1) + 1);
+}
+static Bytes navigation(const char* distance, const char* street, int part, bool close = false, bool mirrored = false, int side = 24,
+                        const char* trip = "12 min\n900 m\n21:45") {
+  Writer w(Type::Navigation);
+  w.u8(close ? 3 : 1).u8(part).u8(side);
+  uint8_t eight = 0;
+  for (int i = 0; i < side * side; ++i) {
+    eight = eight << 1 | arrowBlock((mirrored ? side - 1 - i % side : i % side) * 24 / side, i / side * 24 / side);
+    if (i % 8 == 7) w.u8(eight);
+  }
+  if (side * side % 8) w.u8(eight << (8 - side * side % 8));
+  return w.str8(distance).str8(trip).text(street).bytes();
+}
+static Bytes noNavigation() { return Writer(Type::Navigation).u8(0).u8(0).u8(0).str8("").str8("").text("").bytes(); }
+
 constexpr uint32_t kUtc = 1798575420;  // 2026-12-29 20:17:00 UTC
 
 static Bytes serbian() { return Writer(Type::Display).u8(80).u8(0).u8(4).bytes(); }
@@ -54,6 +74,7 @@ static void play(Ui& ui, Canvas& c, uint32_t from, uint32_t to) {
 static void text() {
   CHECK(displayText("  Zdravo 🙂 \n svete\t") == U"Zdravo svete");
   CHECK(displayText("a\xFF") == U"a\uFFFD");
+  CHECK(displayText("9:45\u202FPM") == U"9:45 PM");
   const std::u32string sentence = U"Beograd je glavni grad Srbije i leži na ušću Save u Dunav";
   std::u32string joined;
   for (const auto& row : wrap(sentence, kText, kWidth)) {
@@ -412,13 +433,106 @@ static void longAnswer() {
   CHECK(now > 15000 && end);
 }
 
+static void directions() {
+  Canvas clock, a, b;
+  Ui ui = connected();
+  ui.onMessage(screenOff(10), 0);
+  play(ui, clock, 0, 500);
+  // It takes the place of the clock, and leaves it as it was.
+  ui.onMessage(navigation("200 m", "Cara Dušana", 0), 1000);
+  play(ui, a, 1000, 1500);
+  CHECK(!same(a, clock) && !ui.render(a, 1500));
+  // A new turn turns the screen on. Coming closer to it does not, until it is time.
+  CHECK(ui.screenOn(10000) && !ui.screenOn(12000));
+  ui.onMessage(navigation("150 m", "Cara Dušana", 25), 12000);
+  CHECK(!ui.screenOn(12000));
+  ui.onMessage(navigation("30 m", "Cara Dušana", 85, true), 20000);
+  CHECK(ui.screenOn(39000) && !ui.screenOn(41000));  // nobody moves
+  ui.onMessage(navigation("20 m", "Cara Dušana", 90, true), 45000);
+  CHECK(ui.screenOn(46000));
+  ui.onMessage(navigation("300 m", "Knez Mihailova", 0), 60000);
+  CHECK(ui.screenOn(60000) && !ui.screenOn(71000));
+  // The phone knows what comes after the clock, also when that shows a turn.
+  ui.touch(72000);
+  CHECK(!ui.tap(72000));
+
+  // Captions only make way for a turn that is close, and a double tap brings them back.
+  ui.onMessage(mode(Mode::Captions), 73000);
+  ui.onMessage(caption(1, 1, "Dobro jutro"), 73000);
+  play(ui, a, 73000, 73500);
+  ui.onMessage(navigation("250 m", "Knez Mihailova", 10), 73500);
+  play(ui, b, 73500, 74000);
+  CHECK(same(a, b));
+  ui.onMessage(navigation("30 m", "Knez Mihailova", 90, true), 74000);
+  play(ui, b, 74000, 74500);
+  CHECK(!same(a, b) && ui.tap(74500));
+  play(ui, b, 74500, 75000);
+  CHECK(same(a, b));
+  ui.onMessage(navigation("10 m", "Knez Mihailova", 97, true), 75000);
+  play(ui, b, 75000, 75500);
+  CHECK(same(a, b));  // the same turn does not come back
+  ui.onMessage(navigation("20 m", "Uzun Mirkova", 0, true, true), 76000);
+  play(ui, b, 76000, 76500);
+  CHECK(!same(a, b));
+  // Neither does it cover what somebody opens in front of it.
+  ui.onMessage(mode(Mode::Music), 76500);
+  play(ui, a, 76500, 77000);
+  CHECK(!same(a, b) && !ui.tap(77000));
+  // Nothing covers the assistant while somebody talks to it.
+  ui.onMessage(navigation("40 m", "Tadeuša Košćuška", 0, true), 77000);
+  ui.listen(true, 77000);
+  Ui told = connected();
+  told.listen(true, 77000);
+  play(ui, a, 77000, 77600), play(told, b, 77000, 77600);
+  CHECK(same(a, b));
+  ui.listen(false, 78000);
+  ui.onMessage(noNavigation(), 78000);
+  Ui later = connected();
+  play(ui, a, 78000, 78500), play(later, b, 78000, 78500);
+  CHECK(same(a, b));
+
+  // Nothing runs into anything else, whatever the names and numbers are, with and without a timer.
+  for (const char* distance : {"5 m", "850 m", "1,2 km", "12,5 km", "1.250 ft", "далеко"})
+    for (const char* street : {"", "Cara Dušana", "Bulevar kralja Aleksandra", "Zadržite se u desnoj traci i nastavite ka Bulevaru despota Stefana", "Булевар краља Александра"})
+      for (const uint32_t seconds : {0u, 300u, 36000u})
+        for (const int side : {0, 16, 24}) {
+          Ui way = connected();
+          way.onMessage(timer(seconds), 0);
+          way.onMessage(navigation(distance, street, 50, false, false, side, "1 h 25 min\n12,5 km\n10:45 PM"), 0);
+          play(way, a, 0, 400);
+          for (int y = 0; y < kHeight; ++y) {
+            CHECK(!a.pixel(0, y) && !a.pixel(kWidth - 1, y));
+            if (side && y < 56) for (int x = 52; x < 58; ++x) CHECK(!a.pixel(x, y));
+          }
+          for (int x = 0; x < kWidth; ++x) CHECK(!a.pixel(x, 76));
+          const int badge = seconds ? kSmall.width(seconds == 300 ? U"5:00" : U"10:00:00") + 16 : 0, left = (kWidth - badge) / 2;
+          for (int y = 61; badge && y < 76; ++y)
+            for (int i = 0; i < 2; ++i) CHECK(!a.pixel(left - 1 - i, y) && !a.pixel(left + badge + i, y));
+        }
+  // Some apps only give the arrow.
+  Ui bare = connected();
+  bare.onMessage(navigation("", "", 0, false, false, 24, "21:45"), 0);
+  play(bare, a, 0, 400);
+  bool middle = false;
+  for (int y = 0; y < 54; ++y) {
+    middle |= a.pixel(kWidth / 2, y) != 0;
+    CHECK(!a.pixel(40, y));
+  }
+  CHECK(middle);
+  bare.setConnected(false, 1000);
+  bare.setConnected(true, 1000);
+  bare.onMessage(time(kUtc, 60), 0);
+  play(bare, a, 1000, 1500);
+  CHECK(same(a, clock));
+}
+
 // Broken input must never crash or draw outside the canvas.
 static void noise() {
   Canvas c;
   Ui ui = connected();
   uint32_t seed = 1, now = 0;
   const auto next = [&] { return seed = seed * 1664525u + 1013904223u, seed >> 16; };
-  static const uint8_t kTypes[] = {0x02, 0x03, 0x04, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16};
+  static const uint8_t kTypes[] = {0x02, 0x03, 0x04, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17};
   for (int i = 0; i < 20000; ++i) {
     Bytes message{kTypes[next() % sizeof kTypes]};
     for (uint32_t n = next() % (i % 10 ? 40 : 1000); n > 0; --n) message.push_back(next() % 3 ? next() % 8 : next());
@@ -501,6 +615,12 @@ static void stills(const std::string& path) {
   ui.onMessage(Writer(Type::StepsToday).u32(6240).bytes(), 0);
   r.still(ui);
   ui = connected(), ui.onMessage(serbian(), 0);
+  ui.onMessage(navigation("120 m", "Cara Dušana", 40), 0);
+  r.still(ui);
+  ui = connected(), ui.onMessage(serbian(), 0);
+  ui.onMessage(navigation("1,2 km", "Bulevar kralja Aleksandra", 0, false, true), 0);
+  r.still(ui);
+  ui = connected(), ui.onMessage(serbian(), 0);
   ui.setUpdate(42, 0);
   r.still(ui);
   ui = connected(), ui.onMessage(serbian(), 0);
@@ -520,6 +640,13 @@ static void movie(const std::string& path) {
   r.run(ui, 1500);
   ui.onMessage(notification("Viber", "Nikola Ranđelović", "Stižem za 5 minuta 🙂 Čekaj me ispred ulaza, nosim kafu."), r.now);
   r.run(ui, 6500);
+  for (int meters = 70; meters >= 0; meters -= 10) {
+    ui.onMessage(navigation((std::to_string(meters) + " m").c_str(), "Knez Mihailova", 100 - meters / 2, meters <= 30, true), r.now);
+    r.run(ui, 500);
+  }
+  ui.onMessage(navigation("350 m", "Kalemegdan", 0, false, false, 24, "5 min\n350 m\n21:45"), r.now);
+  r.run(ui, 2000);
+  ui.onMessage(noNavigation(), r.now);
   ui.onMessage(mode(Mode::Captions), r.now);
   r.run(ui, 1500);
   const char* spoken[] = {"Nice", "Nice to meet", "Nice to meet you."};
@@ -554,6 +681,7 @@ int main(int argc, char** argv) {
   looks();
   steps();
   longAnswer();
+  directions();
   noise();
   if (argc > 1) stills(argv[1]), movie(argv[1]);
   std::puts(failures ? "FAILED" : "OK");

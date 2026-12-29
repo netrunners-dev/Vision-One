@@ -20,6 +20,7 @@ The phone does the thinking. Speech, translation and answers run on the phone it
 - **Assistant**: answers questions by voice or text, and looks up facts and the weather on the internet
 - **Hands-free**: say "Hey, Vision" and ask, while the phone stays in the pocket
 - **Phone commands**: alarms, reminders, calls, messages, music and apps, for example "Remind me tomorrow at 9 to buy bread"
+- **Navigation**: the arrow, distance and street of the next turn in Google Maps. Say "Take me to the station", or start it on the phone
 - **Notifications**: messages from the phone, with a switch for every app
 - **Music**: title, artist and progress from any player
 - **Clock and timers**: also by voice, for example "Timer for 5 minutes"
@@ -127,10 +128,13 @@ Run the tests with `./gradlew testDebugUnitTest`.
 
 1. Turn on the glasses and tap **Connect** in the app.
 2. Enter the code that the glasses show. This is only needed once.
-3. Allow notification access for messages and music. For an app installed from a file, Android first asks for **Allow restricted settings** in the app info.
+3. Allow notification access for messages, music and navigation. For an app installed from a file, Android first asks for **Allow restricted settings** in the app info.
 4. Start captions or ask something. The model for it is downloaded the first time, so use Wi-Fi.
 5. In the settings, pick the wake word, and allow what the glasses do while the phone is in your pocket. Without that, they cannot answer calls there.
 6. To turn the screen on with a look up, switch that on in the settings. The glasses ask you once to look straight ahead and then up.
+
+For navigation, the app reads the notification of Google Maps. From Android 16 on, the maps can show it as a Live Update that keeps the turns to itself.
+If the glasses show no turns, switch off **Live updates** in the notification settings of Maps. The app says so when it notices, and opens them.
 
 The glasses listen for the wake word on their own chip. Until they hear it, no sound leaves them.
 

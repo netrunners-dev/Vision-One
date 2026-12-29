@@ -10,6 +10,8 @@ import java.time.temporal.TemporalAdjusters
 
 enum class MusicAction { Play, Pause, Next, Previous }
 
+enum class Travel { Walk, Drive, Cycle }
+
 /**
  * Things to do on the phone. The app recognizes them itself, in Serbian and English: right away, and without a language
  * model that could call the wrong person or set the wrong hour.
@@ -19,15 +21,24 @@ sealed interface Command {
     data class Alarm(val at: LocalTime) : Command
     data class Reminder(val at: LocalDateTime, val what: String) : Command
 
-    /** An alarm or a reminder without a time, so the user has to be asked for it. */
-    data class When(val what: String?) : Command
+    /** Something is missing, so the user has to be asked for it. */
+    sealed interface Unfinished : Command
+
+    /** An alarm or a reminder without a time. */
+    data class When(val what: String?) : Unfinished
+
+    /** A way without its end. */
+    data class Where(val by: Travel) : Unfinished
+
+    /** To a [place], or in the [words] that were said, "do Kalemegdana". */
+    data class Navigate(val place: String, val words: String, val by: Travel) : Command
     data class Call(val who: String) : Command
     data class Message(val who: String, val text: String) : Command
     data class Music(val action: MusicAction) : Command
     data class Open(val app: String) : Command
 
-    /** Changes what the glasses show. The clock is also what is left when something ends. */
-    data class Show(val mode: Mode) : Command
+    /** Changes what the glasses show. The clock is also what is left when something ends. Navigation may take its place, unless [turns] says otherwise. */
+    data class Show(val mode: Mode, val turns: Boolean? = null) : Command
 
     /** How far the user walked today. */
     data object Steps : Command
@@ -42,7 +53,7 @@ sealed interface Command {
  */
 fun parseCommand(spoken: String, now: LocalDateTime, last: Command? = null): Command? {
     val text = Words(spoken)
-    return text.show() ?: text.music() ?: text.call() ?: text.message() ?: text.alarm(now) ?: text.reminder(now) ?: parseTimer(spoken)?.let(Command::Timer)
+    return text.navigate() ?: text.show() ?: text.music() ?: text.call() ?: text.message() ?: text.alarm(now) ?: text.reminder(now) ?: parseTimer(spoken)?.let(Command::Timer)
         ?: text.open() ?: text.steps() ?: text.weather(now) ?: text.followUp(now, last)
 }
 
@@ -55,18 +66,57 @@ private class Words(spoken: String) {
     private fun starts(vararg stems: String) = stems.any { word(0)?.startsWith(it) == true }
     private fun from(start: Int) = said.drop(start).joinToString(" ")
 
+    /** "Vodi me do Kalemegdana kolima", "How do I get to the station?" */
+    fun navigate(): Command? {
+        fun lead(leads: List<List<String>>) = leads.filter { words.take(it.size) == it }.maxOfOrNull { it.size }
+        val asked = lead(WAYS)
+        val start = asked ?: lead(MAYBE_WAYS) ?: return null
+        val rest = (start until words.size).toMutableList()
+        val by = travel(rest)
+        if (rest.isEmpty()) return Command.Where(by).takeIf { asked != null }
+        val first = words[rest[0]]
+        val place = when {
+            // "How do I get to" and "kako da dođem do" are about places, "kako da dođem na ideju" is not.
+            asked == null -> first in setOf("do", "to") && rest.getOrNull(1)?.let { words[it] } !in setOf("know", "sleep")
+            words[0].startsWith("navig") -> true
+            else -> first in TOWARDS || first in HOME
+        }
+        return if (place) destination(rest, by) else null
+    }
+
+    /** Takes "kolima" or "by car" out of [rest]. Who does not say it walks, since they wear glasses for it. */
+    private fun travel(rest: MutableList<Int>): Travel {
+        for ((phrase, travel) in TRAVEL) {
+            val at = rest.firstOrNull { words.drop(it).take(phrase.size) == phrase } ?: continue
+            rest -= (at until at + phrase.size).toSet()
+            return travel
+        }
+        return Travel.Walk
+    }
+
+    private fun destination(spoken: List<Int>, by: Travel): Command? {
+        val to = words[spoken[0]].takeIf { it in TOWARDS }
+        val place = if (to != null) spoken.drop(1) else spoken
+        val name = place.joinToString(" ") { said[it] }.ifEmpty { return null }
+        // The maps know where that is.
+        val home = words[place[0]] in HOME && place.size == 1
+        return Command.Navigate(if (home) "home" else name, listOfNotNull(to, name).joinToString(" "), by)
+    }
+
     fun show(): Command.Show? {
         if (words.size > 6) return null
         val on = starts("pokren", "ukljuc", "upal", "prikaz", "pokaz", "show", "start", "enable") || word(0) == "turn" && word(1) == "on"
         val off = starts("ugas", "iskljuc", "zaustav", "prekin", "sklon", "sakri", "zatvor", "stop", "hide", "close", "dismiss", "disable") || word(0) == "turn" && word(1) == "off"
         fun about(vararg stems: String) = words.any { w -> stems.any(w::startsWith) }
         val captions = about("titl", "prevod", "caption", "subtitle", "translat")
+        val navigation = about("navigacij", "skretanj", "navigation", "directions")
         return when {
+            navigation && (on || off) -> Command.Show(Mode.Clock, turns = on)
             captions && (on || words.size == 1) -> Command.Show(Mode.Captions)
             captions && off -> Command.Show(Mode.Clock)
             // "Pokreni muziku" is for the player, "prikaži muziku" is about the glasses.
             starts("prikaz", "pokaz", "show") && about("muzik", "pesm", "music", "song") -> Command.Show(Mode.Music)
-            starts("prikaz", "pokaz", "show") && about("sat", "clock", "time") -> Command.Show(Mode.Clock)
+            starts("prikaz", "pokaz", "show") && about("sat", "clock", "time") -> Command.Show(Mode.Clock, turns = false)
             starts("sklon", "sakri", "zatvor", "hide", "close", "dismiss") && words.size <= 2 -> Command.Show(Mode.Clock)
             else -> null
         }
@@ -163,6 +213,7 @@ private class Words(spoken: String) {
             val at = moment(words, now, wake = last.what == null)?.at ?: return null
             return if (last.what == null) Command.Alarm(at.toLocalTime()) else Command.Reminder(at, last.what)
         }
+        if (last is Command.Where && words.isNotEmpty()) return destination(words.indices.toList(), last.by)
         // "A sutra?", "And in Paris?"
         if (last !is Command.Weather || !(starts("sta") || word(0) in setOf("a", "and", "what", "how"))) return null
         val place = place().first
@@ -176,6 +227,21 @@ private class Words(spoken: String) {
         val WORD = Regex("""[\p{L}\d+]+(?:[:.]\d{2}(?!\d))?(?:['’]\p{L}+)?""")
         val ME = setOf("me", "mi", "mene", "nam", "nas", "us")
         val FILLERS = setOf("molim", "te", "hej", "ej", "ajde", "daj", "mozes", "li", "da", "please", "can", "could", "you", "hey", "ok", "okay", "asistent", "assistant")
+        fun phrases(vararg all: String) = all.map { it.split(' ') }
+        val WAYS = phrases(
+            "vodi", "vodi me", "vodis", "odvedi", "odvedi me", "odvedes", "povedi me", "navigiraj", "navigiraj me", "navigacija", "navigaciju",
+            "pokreni navigaciju", "ukljuci navigaciju", "navigate", "navigate me", "take me", "bring me", "guide me", "lead me", "navigation",
+            "start navigation", "start navigating", "directions", "get directions", "give me directions", "show me directions",
+        )
+        val MAYBE_WAYS = phrases(
+            "put", "pokazi put", "pokazi mi put", "prikazi put", "nadji put", "kako da dodjem", "kako da stignem", "kako da odem", "kako mogu da dodjem",
+            "kako mogu da stignem", "kako se stize", "kako se ide", "how do i get", "how can i get", "show me the way", "find the way", "the way",
+        )
+        val TOWARDS = setOf("do", "na", "u", "ka", "prema", "kod", "to", "towards")
+        val HOME = setOf("kuci", "kuce", "home")
+        val TRAVEL = phrases("peske", "pesice", "pjeske", "walking", "on foot").map { it to Travel.Walk } +
+            phrases("kolima", "autom", "automobilom", "driving", "by car").map { it to Travel.Drive } +
+            phrases("biciklom", "cycling", "by bike", "by bicycle").map { it to Travel.Cycle }
         val NOT_PLACES = setOf(
             "danas", "sutra", "prekosutra", "trenutno", "sada", "sad", "ovog", "ovoj", "podne", "toku", "vikend", "nedelju", "napolju", "vreme", "ce", "li", "bude",
             "today", "tomorrow", "now", "right", "the", "this", "morning", "evening", "afternoon", "outside", "next", "a", "an", "is", "like", "it", "me",

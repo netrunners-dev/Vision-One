@@ -77,6 +77,12 @@ class Controller(
     private val _music = MutableStateFlow<PhoneMessage.Music?>(null)
     val music: StateFlow<PhoneMessage.Music?> = _music.asStateFlow()
 
+    /** The next turn of a navigation app, while there is a way to follow. The wearer may not want to see it. */
+    private val turn = MutableStateFlow<PhoneMessage.Navigation?>(null)
+    private val turnsAway = MutableStateFlow(false)
+    private val navigation = combine(settings.settings, turn, turnsAway) { s, turn, away -> turn.takeIf { s.navigation && !away } }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
     private val today = MutableStateFlow(now().toLocalDate())
 
     /** Null when the glasses do not count them. */
@@ -143,6 +149,9 @@ class Controller(
         }
         scope.launch {
             stepsToday.collect { send(PhoneMessage.StepsToday(it ?: 0)) }
+        }
+        scope.launch {
+            navigation.collect { send(it ?: PhoneMessage.NavigationOver) }
         }
         scope.launch {
             glasses.state.map { (it as? LinkState.Connected)?.worn }.distinctUntilChanged().collect { worn ->
@@ -258,9 +267,10 @@ class Controller(
     fun choose(choice: Choice) = startWork(Mode.Assistant, null) { assistant.choose(choice, settings.current().spokenByUser) }
 
     /** For the assistant, whose own work ends with this. */
-    private fun showSoon(mode: Mode) {
+    private fun showSoon(wanted: Command.Show) {
         captionsGoOn = false
-        scope.launch { if (mode == Mode.Captions) startCaptions() else show(mode) }
+        wanted.turns?.let { turnsAway.value = !it }
+        scope.launch { if (wanted.mode == Mode.Captions) startCaptions() else show(wanted.mode) }
     }
 
     @Synchronized
@@ -334,6 +344,12 @@ class Controller(
         send(music ?: PhoneMessage.Music(playing = false, 0, 0, "", ""))
     }
 
+    /** Without a [turn] there is no way to follow any more. */
+    fun setNavigation(turn: PhoneMessage.Navigation?) {
+        if (turn == null) turnsAway.value = false
+        this.turn.value = turn
+    }
+
     fun sendTime() {
         today.value = now().toLocalDate()
         send(time())
@@ -386,6 +402,7 @@ class Controller(
         glasses.send(PhoneMessage.SetMode(onGlasses.value))
         _timer.value?.let { glasses.send(PhoneMessage.Timer(it.seconds, it.request.label)) }
         _music.value?.let(glasses::send)
+        navigation.value?.let(glasses::send)
         if (onGlasses.value == Mode.Captions) captions.resend()
     }
 

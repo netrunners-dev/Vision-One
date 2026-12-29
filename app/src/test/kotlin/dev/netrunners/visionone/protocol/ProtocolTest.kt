@@ -64,6 +64,10 @@ class ProtocolTest {
             "learn_look" to PhoneMessage.LearnLook(true),
             "question" to PhoneMessage.Question(8, "Luka Rakić zove"),
             "steps_today" to PhoneMessage.StepsToday(6240),
+            "navigation" to PhoneMessage.Navigation(
+                close = true, percent = 40, "..#...#########.##.#..#.#".map { it == '#' }, "120 m", listOf("12 min", "900 m", "21:45"), "Cara Dušana",
+            ),
+            "navigation_over" to PhoneMessage.NavigationOver,
         )
         for ((name, message) in messages) assertEquals(name, expected[name], message.encode().hex())
 
