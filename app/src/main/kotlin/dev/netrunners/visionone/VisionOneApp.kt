@@ -10,10 +10,13 @@ import dev.netrunners.visionone.glasses.LinkState
 import dev.netrunners.visionone.glasses.Preview
 import dev.netrunners.visionone.glasses.Program
 import dev.netrunners.visionone.phone.Association
+import dev.netrunners.visionone.phone.Calls
 import dev.netrunners.visionone.phone.MusicRelay
 import dev.netrunners.visionone.phone.Permissions
 import dev.netrunners.visionone.phone.PhoneActions
 import dev.netrunners.visionone.phone.Reminders
+import dev.netrunners.visionone.phone.covered
+import dev.netrunners.visionone.phone.ongoingCalls
 import dev.netrunners.visionone.protocol.PhoneMessage
 import dev.netrunners.visionone.session.Controller
 import dev.netrunners.visionone.session.Steps
@@ -53,10 +56,11 @@ class Graph(app: Application) {
     val glasses = createGlasses(app, scope, settings)
     val permissions = Permissions(app)
     val association = Association(app)
+    val calls = Calls(scope, covered(app), ongoingCalls) { settings.current().loudInPocket }
     val reminders = Reminders(app, scope) { controller.notification("", app.getString(R.string.reminder), it.what) }
     val steps = Steps(app.stepsFile, scope)
     private val web = Web()
-    val phone = PhoneActions(app, scope, settings, permissions, association, reminders, web, { music }, { controller })
+    val phone = PhoneActions(app, scope, settings, permissions, association, calls, reminders, web, { music }, { controller })
     val controller: Controller = Controller(
         scope, glasses, createEngine(app), settings, steps, phone, web, ::createMicrophone, preview::send,
         time = {

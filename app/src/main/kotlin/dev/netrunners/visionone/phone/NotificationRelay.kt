@@ -49,7 +49,7 @@ class NotificationRelay : NotificationListenerService() {
             val settings = graph.settings.current()
             if (source !in settings.seenApps) graph.settings.update { it.copy(seenApps = it.seenApps + source) }
             if (!settings.notifications || source in settings.mutedApps) return@launch
-            if (posted.isIncomingCall && graph.controller.canAsk) ring(title, extras) else graph.controller.notification(appName(source), title, body)
+            if (posted.isIncomingCall && graph.controller.canAsk && canAnswer(extras)) ring(title, extras) else graph.controller.notification(appName(source), title, body)
         }
         if (posted.isIncomingCall) ringing[posted.key] = job
     }
@@ -59,15 +59,24 @@ class NotificationRelay : NotificationListenerService() {
         ringing.remove(removed.key)?.cancel()
     }
 
+    /** Most apps open a screen for it. Android only allows that while this app is on screen itself, or with an association. */
+    private fun canAnswer(extras: Bundle) =
+        graph.permissions.visible || graph.association.exists || button(extras, Notification.EXTRA_ANSWER_INTENT)?.isActivity == false
+
+    private fun button(extras: Bundle, key: String) = BundleCompat.getParcelable(extras, key, PendingIntent::class.java)
+
     /** A nod answers the call and a shake of the head declines it. After a double tap it just goes on ringing. */
     private suspend fun ring(name: String, extras: Bundle) {
-        val button = when (graph.controller.confirm(getString(R.string.is_calling, name), RINGS)) {
-            Gesture.Yes -> Notification.EXTRA_ANSWER_INTENT
-            Gesture.No -> Notification.EXTRA_DECLINE_INTENT
+        val yes = when (graph.controller.confirm(getString(R.string.is_calling, name), RINGS)) {
+            Gesture.Yes -> true
+            Gesture.No -> false
             else -> return
         }
+        if (graph.calls.answer(yes)) return
+        // Only their own app knows calls over the internet, so press its button.
+        val button = button(extras, if (yes) Notification.EXTRA_ANSWER_INTENT else Notification.EXTRA_DECLINE_INTENT)
         try {
-            BundleCompat.getParcelable(extras, button, PendingIntent::class.java)?.send(this, 0, null, null, null, null, fromBackground())
+            button?.send(this, 0, null, null, null, null, fromBackground())
         } catch (_: PendingIntent.CanceledException) {
             // They hung up in the meantime.
         }

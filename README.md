@@ -25,6 +25,7 @@ The phone does the thinking. Speech, translation and answers run on the phone it
 - **Clock and timers**: also by voice, for example "Timer for 5 minutes"
 - **Gestures**: a double tap on the glasses shows the next screen, a look up turns the screen on, and a nod or a shake of the head answers a call.
   The screen and the microphone turn off when the glasses are taken off
+- **Calls from the pocket**: a call that you answer or start with the glasses goes to the loudspeaker until you take out the phone. Needs Android 14
 - **Steps**: counted by the glasses, shown on the clock and in the app
 
 ![What the glasses show](docs/images/glasses-ui.gif)
@@ -124,7 +125,7 @@ Run the tests with `./gradlew testDebugUnitTest`.
 2. Enter the code that the glasses show. This is only needed once.
 3. Allow notification access for messages and music. For an app installed from a file, Android first asks for **Allow restricted settings** in the app info.
 4. Start captions or ask something. The model for it is downloaded the first time, so use Wi-Fi.
-5. In the settings, allow commands while the phone is locked, and pick the wake word.
+5. In the settings, pick the wake word, and allow what the glasses do while the phone is in your pocket. Without that, they cannot answer calls there.
 6. To turn the screen on with a look up, switch that on in the settings. The glasses ask you once to look straight ahead and then up.
 
 The glasses listen for the wake word on their own chip. Until they hear it, no sound leaves them.

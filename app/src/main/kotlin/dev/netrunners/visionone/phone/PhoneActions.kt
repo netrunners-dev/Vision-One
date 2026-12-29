@@ -64,6 +64,7 @@ class PhoneActions(
     private val settings: SettingsStore,
     private val permissions: Permissions,
     private val association: Association,
+    private val calls: Calls,
     private val reminders: Reminders,
     private val web: Web,
     private val music: () -> MusicRelay,
@@ -130,8 +131,10 @@ class PhoneActions(
             question.cancel()
             countdown.cancelAndJoin()
             _call.value = null
+            if (!go) return@launch
+            calls.follow()
             @SuppressLint("MissingPermission") // asked for with the contacts
-            if (go) app.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", contact.number, null), Bundle())
+            app.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", contact.number, null), Bundle())
         }
         // Glasses that ask show the question meanwhile. Others have to say right away what is going to happen.
         val stopped = controller().canAsk && !goes.await()

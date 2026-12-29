@@ -150,7 +150,7 @@ private fun GlassesMicrophone(graph: Graph, info: GlassesMessage.Info, settings:
     SwitchRow(stringResource(R.string.glasses_microphone), settings.glassesMicrophone, stringResource(R.string.glasses_microphone_hint)) { on ->
         update { it.copy(glassesMicrophone = on) }
     }
-    WhileLocked(graph, settings.address)
+    InPocket(graph, settings, update)
 }
 
 /** For glasses with a motion sensor. */
@@ -182,20 +182,26 @@ private fun LookUp(look: Look, on: Boolean, onChange: (Boolean) -> Unit, learn: 
     if (on) BlockButton(stringResource(label), color = Black) { learn(!learning) }
 }
 
-/** One question from Android, once. Without it the assistant cannot set alarms or open apps while the phone is locked. */
+/** One question from Android, once. Without it nobody can answer calls, set alarms or open apps from the glasses while the phone is locked. */
 @Composable
-private fun WhileLocked(graph: Graph, address: String?) {
+private fun InPocket(graph: Graph, settings: Settings, update: ((Settings) -> Settings) -> Unit) {
     var allowed by remember { mutableStateOf(graph.association.exists) }
     LifecycleResumeEffect(Unit) {
         allowed = graph.association.exists
         onPauseOrDispose {}
     }
     val question = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { allowed = graph.association.exists }
+    if (allowed && graph.association.calls) {
+        SwitchRow(stringResource(R.string.loud_in_pocket), settings.loudInPocket, stringResource(R.string.loud_in_pocket_hint)) { on ->
+            update { it.copy(loudInPocket = on) }
+        }
+    }
+    val address = settings.address
     if (allowed || address == null || !graph.association.possible) return
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.while_locked), style = MaterialTheme.typography.bodyLarge)
-            Hint(stringResource(R.string.while_locked_hint))
+            Text(stringResource(R.string.in_pocket), style = MaterialTheme.typography.bodyLarge)
+            Hint(stringResource(R.string.in_pocket_hint))
         }
         BlockButton(stringResource(R.string.allow), color = White) {
             graph.association.request(address) { question.launch(IntentSenderRequest.Builder(it).build()) }

@@ -30,8 +30,10 @@
     <string name="wake_word_hint">Say “%s”, then ask. The glasses send no sound until they hear it.</string>
     <string name="glasses_microphone">Listen through the glasses</string>
     <string name="glasses_microphone_hint">Also works while the phone is in a pocket</string>
-    <string name="while_locked">Commands while the phone is locked</string>
-    <string name="while_locked_hint">For alarms and for opening apps. Android asks once whether the glasses belong to this app.</string>
+    <string name="in_pocket">While the phone is in your pocket</string>
+    <string name="in_pocket_hint">For answering calls, setting alarms and opening apps. Android asks once whether the glasses belong to this app.</string>
+    <string name="loud_in_pocket">Loudspeaker in the pocket</string>
+    <string name="loud_in_pocket_hint">Calls that you answer or start with the glasses are loud until you take out the phone. Headphones come first.</string>
     <string name="gestures">Gestures</string>
     <string name="double_tap">Double tap</string>
     <string name="double_tap_hint">Tap the glasses twice for the next screen, or to put a message away.</string>

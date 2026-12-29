@@ -28,8 +28,10 @@
     <string name="wake_word_hint">Reci „%s“, pa pitaj. Dok je ne čuju, naočare ne šalju zvuk.</string>
     <string name="glasses_microphone">Slušaj preko naočara</string>
     <string name="glasses_microphone_hint">Radi i dok je telefon u džepu</string>
-    <string name="while_locked">Komande dok je telefon zaključan</string>
-    <string name="while_locked_hint">Za alarme i otvaranje aplikacija. Android jednom pita da li naočare pripadaju ovoj aplikaciji.</string>
+    <string name="in_pocket">Dok je telefon u džepu</string>
+    <string name="in_pocket_hint">Za javljanje na pozive, alarme i otvaranje aplikacija. Android jednom pita da li naočare pripadaju ovoj aplikaciji.</string>
+    <string name="loud_in_pocket">Zvučnik u džepu</string>
+    <string name="loud_in_pocket_hint">Poziv koji prihvatiš ili pokreneš preko naočara ide na zvučnik dok ne izvadiš telefon. Slušalice imaju prednost.</string>
     <string name="gestures">Pokreti</string>
     <string name="double_tap">Dupli dodir</string>
     <string name="double_tap_hint">Kucni dvaput po naočarima za sledeći ekran, ili da skloniš poruku.</string>

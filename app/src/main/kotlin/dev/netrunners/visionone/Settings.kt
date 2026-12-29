@@ -54,6 +54,8 @@ data class Settings(
     val nod: Boolean = true,
     val takenOff: Boolean = true,
     val steps: Boolean = true,
+    /** Whether calls that the glasses answer or start go to the loudspeaker while the phone is in a pocket. */
+    val loudInPocket: Boolean = true,
 ) {
     /** Glasses that feel a tap or a look up can always be turned on again. The screen of others stays on. */
     fun screenOff(info: GlassesMessage.Info?) = screenOffSeconds ?: if (info?.hasMotion == true) 10 else 0
@@ -111,6 +113,7 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
             nod = p[NOD] ?: default.nod,
             takenOff = p[TAKEN_OFF] ?: default.takenOff,
             steps = p[STEPS] ?: default.steps,
+            loudInPocket = p[LOUD_IN_POCKET] ?: default.loudInPocket,
         )
     }
 
@@ -140,6 +143,7 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
         set(NOD, s.nod)
         set(TAKEN_OFF, s.takenOff)
         set(STEPS, s.steps)
+        set(LOUD_IN_POCKET, s.loudInPocket)
     }
 
     private companion object {
@@ -167,6 +171,7 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
         val NOD = booleanPreferencesKey("nod")
         val TAKEN_OFF = booleanPreferencesKey("taken_off")
         val STEPS = booleanPreferencesKey("steps")
+        val LOUD_IN_POCKET = booleanPreferencesKey("loud_in_pocket")
     }
 }
 
