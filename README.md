@@ -26,7 +26,8 @@ The phone does the thinking. Speech, translation and answers run on the phone it
 
 ![The app](docs/images/app.png)
 
-The card at the top of the app shows exactly what the glasses show. It runs the same drawing code, so the app can also be tried without glasses.
+The glasses at the top of the app show exactly what the real ones show. They run the same drawing code, so the app can also be tried without glasses.
+The app speaks English and Serbian and follows the language of the phone.
 
 ## Repository
 
@@ -122,4 +123,6 @@ Models of this size know little Serbian. A Serbian conversation is therefore tra
 
 Questions and ideas are welcome at [contact@netrunners.work](mailto:contact@netrunners.work).
 
-The glasses use [Roboto Condensed](firmware/assets/fonts/OFL.txt) (SIL Open Font License) and the app uses Material Symbols (Apache 2.0).
+Titles and the clock use Vision Pixel, which is [Pixel Countdown](https://www.pixelsagas.com/?download=pixel-countdown) by Neale Davidson
+with the letters č, ć, š, ž and đ [added](app/tools/make_font.py). Text on the glasses uses Roboto Condensed.
+Both are under the [SIL Open Font License](firmware/assets/fonts/OFL.txt).

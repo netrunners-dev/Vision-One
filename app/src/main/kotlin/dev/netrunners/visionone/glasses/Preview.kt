@@ -2,12 +2,16 @@ package dev.netrunners.visionone.glasses
 
 import android.graphics.Bitmap
 import android.os.SystemClock
+import androidx.core.graphics.createBitmap
 import java.nio.ByteBuffer
 
 /** Draws what the glasses show, with the glasses' own drawing code. */
 class Preview {
     private val handle = create()
     private val pixels = ByteBuffer.allocateDirect(WIDTH * HEIGHT * 2)
+
+    /** The picture on the glasses. It stays here, so a screen that opens later has it at once. */
+    val picture: Bitmap = createBitmap(WIDTH, HEIGHT, Bitmap.Config.RGB_565)
 
     init {
         connected(handle, now())
@@ -19,12 +23,12 @@ class Preview {
     @Synchronized
     fun setBattery(percent: Int?) = battery(handle, percent ?: -1)
 
-    /** Updates [bitmap], which must be [WIDTH] x [HEIGHT] in RGB_565. Returns false when nothing changed. */
+    /** Updates [picture]. Returns false when nothing changed. */
     @Synchronized
-    fun render(bitmap: Bitmap): Boolean {
+    fun render(): Boolean {
         if (!draw(handle, pixels, now())) return false
         pixels.rewind()
-        bitmap.copyPixelsFromBuffer(pixels)
+        picture.copyPixelsFromBuffer(pixels)
         return true
     }
 

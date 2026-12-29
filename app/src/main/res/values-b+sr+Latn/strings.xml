@@ -8,23 +8,25 @@
     <string name="link_pair_again">Ukloni Vision One u Bluetooth podešavanjima, pa poveži ponovo</string>
     <string name="link_connected">Povezano</string>
     <string name="connect">Poveži</string>
-    <string name="disconnect">Prekini vezu</string>
+    <string name="disconnect">Prekini</string>
     <string name="battery">%d%%</string>
 
-    <string name="mode_clock">Sat</string>
     <string name="mode_captions">Titlovi</string>
     <string name="mode_assistant">Asistent</string>
     <string name="mode_music">Muzika</string>
     <string name="preview">Slika na naočarama</string>
+    <string name="home">Početna</string>
+    <string name="creators">Kreatori</string>
     <string name="settings">Podešavanja</string>
-    <string name="back">Nazad</string>
+    <string name="made_by">Ovu aplikaciju razvija:</string>
 
     <string name="timer">Tajmer</string>
     <string name="timer_minutes">%d min</string>
     <string name="cancel">Otkaži</string>
     <string name="notifications">Obaveštenja</string>
+    <string name="notifications_show">Prikaži na naočarama</string>
     <string name="notifications_off_hint">Dozvoli pristup obaveštenjima da bi poruke i muzika stizale na naočare.</string>
-    <string name="notifications_on_hint">Nove poruke se na nekoliko sekundi pojave na naočarama.</string>
+    <string name="notifications_on_hint">Nove poruke ostaju nekoliko sekundi.</string>
     <string name="allow">Dozvoli</string>
 
     <string name="english">Engleski</string>
@@ -63,14 +65,13 @@
     <string name="mirror">Slika u ogledalu</string>
     <string name="mirror_hint">Za sočiva koja okreću tekst</string>
     <string name="rotate">Naopako</string>
-    <string name="apps">Aplikacije</string>
     <string name="ai">AI na telefonu</string>
     <string name="ai_hint">Koristi %s. Govor ne napušta telefon. Modeli se preuzimaju jednom.</string>
     <string name="speech_model">Govor</string>
     <string name="assistant_model">Asistent</string>
     <string name="megabytes">%d MB</string>
     <string name="cyrillic">Srpski na ćirilici</string>
-    <string name="glasses">Naočare</string>
-    <string name="firmware">Firmware %s</string>
-    <string name="forget">Zaboravi ove naočare</string>
+    <string name="app_version">Aplikacija</string>
+    <string name="firmware_version">Naočare</string>
+    <string name="forget">Zaboravi</string>
 </resources>

@@ -85,6 +85,7 @@ class GlassesService : LifecycleService() {
         val disconnect = PendingIntent.getService(this, 1, Intent(this, GlassesService::class.java).setAction(DISCONNECT), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_glasses)
+            .setColor(getColor(R.color.red))
             .setContentTitle(getString(link.label()))
             .setContentIntent(open)
             .setOngoing(true)

@@ -130,10 +130,13 @@ private class DemoEngine : AiEngine {
 
     override fun answer(turns: List<Turn>, language: Language, model: String?): Flow<String> = flow {
         delay(1200)
-        val answer = if ("Niš" in turns.last().text) {
-            "Niš ima oko 180 hiljada stanovnika u samom gradu, i oko 250 hiljada sa okolinom."
-        } else {
-            "Beograd ima oko 1,2 miliona stanovnika u samom gradu, i oko 1,7 miliona sa okolinom."
+        val question = turns.last().text
+        val english = language == Language.English
+        val answer = when {
+            english && "Novi Sad" in question -> "Novi Sad has about 260 thousand people in the city itself, and about 370 thousand with its surroundings."
+            english -> "Belgrade has about 1.2 million people in the city itself, and about 1.7 million with its surroundings."
+            "Niš" in question -> "Niš ima oko 180 hiljada stanovnika u samom gradu, i oko 250 hiljada sa okolinom."
+            else -> "Beograd ima oko 1,2 miliona stanovnika u samom gradu, i oko 1,7 miliona sa okolinom."
         }
         for (word in answer.split(' ')) {
             emit("$word ")
