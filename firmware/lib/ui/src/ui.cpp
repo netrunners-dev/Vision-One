@@ -22,6 +22,7 @@ constexpr size_t kMaxAnswer = 4096;
 constexpr int kAnswerWidth = kWidth - 6;   // leaves room for the scroll mark
 constexpr int kNoteTop = 23, kNoteBottom = 72;
 constexpr int kBadgeHeight = 18;           // text starts below a running timer
+constexpr int kEdge = 3;                   // everything but text to read keeps away from the sides
 
 bool reached(uint32_t now, uint32_t when) { return static_cast<int32_t>(now - when) >= 0; }
 
@@ -44,15 +45,38 @@ std::u32string fit(const std::u32string& s, const Font& f, int width) {
   return out + U"…";
 }
 
+// Everything that moves or measures is made of square blocks, like the letters of the logo.
+void blockBar(Canvas& c, int y, int height, float part) {
+  constexpr int kStep = 6, kCount = (kWidth - 2 * kEdge + 2) / kStep;
+  const int lit = std::lround(part * kCount);
+  for (int i = 0; i < kCount; ++i) c.rect(kEdge + i * kStep, y, kStep - 2, height, i < lit ? kRed : kDim);
+}
+
+// A ring of eight blocks around a gap, lit clockwise from the top.
+void blockRing(Canvas& c, int x, int y, int size, int gap, uint8_t lit) {
+  static const uint8_t kPlaces[8][2] = {{1, 0}, {2, 0}, {2, 1}, {2, 2}, {1, 2}, {0, 2}, {0, 1}, {0, 0}};
+  for (int i = 0; i < 8; ++i)
+    c.rect(x + kPlaces[i][0] * (size + gap), y + kPlaces[i][1] * (size + gap), size, size, lit >> i & 1 ? kRed : kDim);
+}
+
 // 0 to 1 and back, once per period.
 float pulse(uint32_t now, uint32_t period, uint32_t delay = 0) {
   return 0.5f - 0.5f * std::cos(static_cast<float>((now - delay) % period) / period * 2 * 3.14159265f);
 }
 
+// Columns of blocks that jump with the sound. y is the bottom.
+void equalizer(Canvas& c, int x, int y, int columns, int rows, int size, int gap, uint32_t now, bool moving) {
+  static const uint16_t kPeriods[] = {900, 700, 1100, 800, 1000, 620, 760};
+  for (int i = 0; i < columns; ++i) {
+    const int height = moving ? 1 + std::lround((rows - 1) * pulse(now, kPeriods[i % 7], i * 130)) : 1;
+    for (int j = 0; j < height; ++j) c.rect(x + i * (size + gap), y - size - j * (size + gap), size, size, kRed);
+  }
+}
+
 }  // namespace
 
-// "Tue 29 Dec", or "29 Dec" without the weekday, for a day count since 1970-01-01.
-std::u32string Ui::dateText(uint32_t days, bool weekday) const {
+// "Tue 29 Dec" for a day count since 1970-01-01.
+std::u32string Ui::dateText(uint32_t days) const {
   static const char32_t* kDays[2][7] = {{U"Mon", U"Tue", U"Wed", U"Thu", U"Fri", U"Sat", U"Sun"},
                                         {U"Pon", U"Uto", U"Sre", U"Čet", U"Pet", U"Sub", U"Ned"}};
   static const char32_t* kMonths[2][12] = {
@@ -63,7 +87,7 @@ std::u32string Ui::dateText(uint32_t days, bool weekday) const {
   const uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
   char day[8];
   std::snprintf(day, sizeof day, serbian_ ? "%u. " : "%u ", unsigned(doy - (153 * mp + 2) / 5 + 1));
-  return (weekday ? std::u32string(kDays[serbian_][(days + 3) % 7]) + U" " : U"") + ascii(day) + kMonths[serbian_][mp < 10 ? mp + 2 : mp - 10];
+  return kDays[serbian_][(days + 3) % 7] + (U" " + ascii(day)) + kMonths[serbian_][mp < 10 ? mp + 2 : mp - 10];
 }
 
 std::u32string displayText(const std::string& utf8) {
@@ -326,55 +350,68 @@ void Ui::drawScroller(Canvas& c, Scroller& s, const Font& f, int top, int bottom
   c.unclip();
   if (hidden > 0) {
     const float size = std::max(8.0f, static_cast<float>(view * view) / total);
-    c.capsule(kWidth - 2, top, 2, view, kDim);
-    c.capsule(kWidth - 2, top + (view - size) * s.offset / hidden, 2, size, kGrey);
+    c.rect(kWidth - 2, top, 2, view, kDim);
+    c.rect(kWidth - 2, top + static_cast<int>((view - size) * s.offset / hidden), 2, static_cast<int>(size), kRed);
   }
 }
 
 void Ui::drawPasskey(Canvas& c) {
   char code[8];
   std::snprintf(code, sizeof code, "%06u", unsigned(passkey_ % 1000000));
-  c.centered(kSmall, 4, serbian_ ? U"Unesi ovaj kod u telefon" : U"Enter this code on the phone", kGrey);
-  c.centered(kDigits, 22, ascii(code), kRed);
+  c.centered(kSmall, 12, serbian_ ? U"Unesi ovaj kod u telefon" : U"Enter this code on the phone", kGrey);
+  c.centered(kCode, 38, ascii(code), kRed);
 }
 
 void Ui::drawTimerDone(Canvas& c, uint32_t now) {
-  const float wave = static_cast<float>((now - timerEnd_) % 1200) / 1200;
-  c.circle(80, 25, 6, kRed);
-  c.arc(80, 25, 9 + 14 * wave, 2, 0, 1, kRed, static_cast<uint8_t>(230 * (1 - wave)));
+  // Corners and sides take turns.
+  blockRing(c, 64, 9, 10, 1, (now - timerEnd_) / 300 % 2 ? 0xAA : 0x55);
+  c.rect(75, 20, 10, 10, kRed);
   c.centered(kText, 54, fit(!timerLabel_.empty() ? timerLabel_ : serbian_ ? U"Vreme je isteklo" : U"Time's up", kText, kWidth), kWhite);
-  redrawIn(now, kFrameMs);
+  redrawIn(now, 300 - (now - timerEnd_) % 300);
 }
 
 void Ui::drawClock(Canvas& c, uint32_t now) {
   constexpr int kRow = 62;
+  std::u32string left;
   if (hasTime_) {
     const uint32_t local = unixNow(now) + utcOffset_;
     unsigned hour = local / 3600 % 24;
     if (!clock24_) hour = hour % 12 ? hour % 12 : 12;
-    char out[12];
-    std::snprintf(out, sizeof out, clock24_ ? "%02u:%02u" : "%u:%02u", hour, unsigned(local / 60 % 60));
-    c.centered(kDigits, 3, ascii(out), kWhite);
-    if (connected_) c.text(kSmall, 2, kRow, dateText(local / 86400, !timing_), kGrey);
+    char hours[8], minutes[8];
+    std::snprintf(hours, sizeof hours, clock24_ ? "%02u" : "%u", hour);
+    std::snprintf(minutes, sizeof minutes, "%02u", unsigned(local / 60 % 60));
+    // The last digit ends with a gap that does not count.
+    int x = (kWidth + 6 - kClock.width(ascii(hours) + U":" + ascii(minutes))) / 2;
+    c.text(kClock, x, 13, ascii(hours), kWhite);
+    c.text(kClock, x += kClock.width(ascii(hours)), 13, U":", kRed);
+    c.text(kClock, x + kClock.width(U":"), 13, ascii(minutes), kWhite);
+    left = dateText(local / 86400);
     redrawIn(now, 60000 - (local % 60 * 1000 + (now - timeAt_) % 1000));
   } else {
-    c.centered(kText, 26, U"Vision One", kWhite);
+    c.text(kLabel, 41, 8, U"VISION", kWhite);
+    c.text(kCode, 40, 26, U"ONE", kRed);
   }
-  if (!connected_) {
-    c.circle(6, kRow + 8.5f, 2.5f, kRed);
-    c.text(kSmall, 13, kRow, serbian_ ? U"Nema telefona" : U"No phone", kGrey);
+  if (!connected_) left = serbian_ ? U"Nema telefona" : U"No phone";
+  int end = 0;
+  if (timing_) {
+    end = drawTimerBadge(c, now);
+  } else {
+    if (!connected_) c.rect(kEdge, kRow + 5, 6, 6, kRed);
+    const int x = connected_ ? kEdge : kEdge + 11;
+    c.text(kSmall, x, kRow, left, kGrey);
+    end = x + kSmall.width(left);
   }
   if (battery_ >= 0) {
     const int level = std::min(battery_, 100);
-    const uint16_t color = level <= 15 ? kRed : kGrey;
+    const uint16_t color = level <= 15 ? kRed : kWhite;
     char out[8];
     std::snprintf(out, sizeof out, "%d%%", level);
     const std::u32string text = ascii(out);
-    c.capsule(kWidth - 22, kRow + 6, 20, 5, kDim);
-    c.capsule(kWidth - 22, kRow + 6, std::max(5, level * 20 / 100), 5, level <= 15 ? kRed : kWhite);
-    c.text(kSmall, kWidth - 26 - kSmall.width(text), kRow, text, color);
+    for (int i = 0; i < 4; ++i) c.rect(kWidth - kEdge - 22 + i * 6, kRow + 4, 4, 10, level > i * 25 ? color : kDim);
+    // The blocks say enough when the number has no room.
+    const int x = kWidth - kEdge - 26 - kLabel.width(text);
+    if (x > end + 3) c.text(kLabel, x, kRow + 2, text, color);
   }
-  if (timing_) drawTimerBadge(c, now);
 }
 
 void Ui::drawCaptions(Canvas& c, uint32_t now) {
@@ -401,21 +438,21 @@ void Ui::drawCaptions(Canvas& c, uint32_t now) {
 }
 
 void Ui::drawListening(Canvas& c, uint32_t now) {
-  static const uint16_t kPeriods[] = {900, 700, 1100, 800, 1000};
-  for (int i = 0; i < 5; ++i) {
-    const float h = 6 + (i == 2 ? 26 : i % 2 ? 20 : 12) * pulse(now, kPeriods[i], i * 130);
-    c.capsule(58 + i * 10, 30 - h / 2, 4, h, kRed);
-  }
-  c.centered(kSmall, 58, serbian_ ? U"Slušam" : U"Listening", kGrey);
-  redrawIn(now, kFrameMs);
+  equalizer(c, 53, 48, 7, timing_ ? 4 : 5, 6, 2, now, true);  // the badge of a timer is above it
+  c.centered(kLabel, 63, serbian_ ? U"SLUŠAM" : U"LISTENING", kWhite);
+  redrawIn(now, 2 * kFrameMs);
 }
 
 void Ui::drawThinking(Canvas& c, uint32_t now) {
-  for (int i = 0; i < 3; ++i) {
-    const float p = pulse(now + 1200, 1200, i * 180);
-    c.circle(64 + i * 16, 38 - 5 * p, 4, kRed, static_cast<uint8_t>(90 + 165 * p));
+  // One block runs along a row and back, with a tail.
+  constexpr int kCount = 7, kStepMs = 90;
+  const int at = now / kStepMs % (2 * kCount - 2), head = at < kCount ? at : 2 * kCount - 2 - at;
+  for (int i = 0; i < kCount; ++i) {
+    const int behind = at < kCount ? head - i : i - head;
+    c.rect(40 + i * 12, 36, 8, 8, kDim);
+    if (behind >= 0 && behind < 3) c.rect(40 + i * 12, 36, 8, 8, kRed, 255 - behind * 90);
   }
-  redrawIn(now, kFrameMs);
+  redrawIn(now, kStepMs - now % kStepMs);
 }
 
 void Ui::drawMusic(Canvas& c, uint32_t now) {
@@ -433,50 +470,49 @@ void Ui::drawMusic(Canvas& c, uint32_t now) {
     c.unclip();
     redrawIn(now, shift ? kFrameMs : kHoldMs - since + 1);
   }
-  constexpr int kBars = 15;
+  constexpr int kBars = 17;
   const std::u32string artist = fit(artist_, kSmall, kWidth - 2 * kBars);
   const int left = (kWidth - kSmall.width(artist) - kBars) / 2;
-  for (int i = 0; i < 3; ++i) {
-    static const uint16_t kPeriods[] = {620, 480, 760};
-    const float h = playing_ ? 3 + 7 * pulse(now, kPeriods[i], i * 90) : 3;
-    c.capsule(left + i * 4, 43 - h, 2, h, kRed);
-  }
+  equalizer(c, left, 44, 3, 3, 3, 1, now, playing_);
   c.text(kSmall, left + kBars, 31, artist, kSoft);
   if (playing_) redrawIn(now, 80);
 
   if (duration_ == 0) return;
   const uint32_t at = std::min<uint32_t>(duration_, position_ + (playing_ ? (now - musicAt_) / 1000 : 0));
-  c.capsule(2, 55, kWidth - 4, 4, kDim);
-  c.capsule(2, 55, std::max(4.0f, static_cast<float>((kWidth - 4) * at) / duration_), 4, kRed);
+  blockBar(c, 53, 4, static_cast<float>(at) / duration_);
   const std::u32string total = clockText(duration_);
-  c.text(kSmall, 2, 62, clockText(at), kGrey);
-  c.text(kSmall, kWidth - 2 - kSmall.width(total), 62, total, kGrey);
+  // A running timer sits between the two times. When all three do not fit, the timer matters more.
+  const int middle = timing_ ? kLabel.width(clockText((timerEnd_ - now + 999) / 1000)) + 13 : 0;
+  if (2 * (kEdge + kLabel.width(total)) + middle < kWidth) {
+    c.text(kLabel, kEdge, 64, clockText(at), kGrey);
+    c.text(kLabel, kWidth - kEdge + 2 - kLabel.width(total), 64, total, kGrey);
+  }
   if (!playing_ && !timing_) c.centered(kSmall, 62, serbian_ ? U"Pauza" : U"Paused", kGrey);
 }
 
 void Ui::drawNotification(Canvas& c, uint32_t now) {
   const std::u32string app = fit(notifyApp_, kSmall, 60);
   const int appWidth = kSmall.width(app);
-  c.capsule(0, 3, 3, 15, kRed);
-  c.text(kText, 8, 0, fit(notifyTitle_, kText, kWidth - 8 - (appWidth ? appWidth + 8 : 0)), kWhite);
-  c.text(kSmall, kWidth - appWidth, 3, app, kGrey);
+  c.rect(0, 4, 4, 13, kRed);
+  c.text(kText, 8, 0, fit(notifyTitle_, kText, kWidth - 8 - (appWidth ? appWidth + kEdge + 8 : 0)), kWhite);
+  c.text(kSmall, kWidth - kEdge - appWidth, 3, app, kGrey);
   drawScroller(c, notifyView_, kSmall, kNoteTop, kNoteBottom, kSoft, now);
-  const float left = static_cast<float>(notifyUntil_ - now) / (notifyUntil_ - notifyAt_);
-  c.capsule(0, 76, kWidth, 2, kDim);
-  c.capsule(0, 76, std::max(2.0f, kWidth * left), 2, kGrey);
+  blockBar(c, 77, 2, static_cast<float>(notifyUntil_ - now) / (notifyUntil_ - notifyAt_));
   redrawIn(now, std::min<uint32_t>(60, notifyUntil_ - now));
 }
 
-void Ui::drawTimerBadge(Canvas& c, uint32_t now) {
+// Returns where it ends.
+int Ui::drawTimerBadge(Canvas& c, uint32_t now) {
   const uint32_t left = timerEnd_ - now;
   const std::u32string text = clockText((left + 999) / 1000);
-  const int width = kSmall.width(text) + 13;
-  const bool below = shown_ == View::Clock || shown_ == View::Music;
-  const int x = below ? 60 : kWidth - width - 1, y = below ? 62 : 0;
-  c.arc(x + 5, y + 8.5f, 5, 2, 0, 1, kDim);
-  c.arc(x + 5, y + 8.5f, 5, 2, 0, static_cast<float>(left) / (timerEnd_ - timerStart_), kRed);
-  c.text(kSmall, x + 13, y, text, kWhite);
+  const int width = kLabel.width(text) + 13;
+  const int x = shown_ == View::Clock ? kEdge : shown_ == View::Music ? (kWidth - width) / 2 : kWidth - kEdge - width;
+  const int y = shown_ == View::Clock || shown_ == View::Music ? 64 : 1;
+  const int lit = std::ceil(8.0f * left / (timerEnd_ - timerStart_));
+  blockRing(c, x, y + 1, 3, 1, (1 << lit) - 1);
+  c.text(kLabel, x + 15, y, text, kWhite);
   redrawIn(now, left % 1000 ? left % 1000 : 1000);
+  return x + width;
 }
 
 }  // namespace vo

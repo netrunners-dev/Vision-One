@@ -1,7 +1,6 @@
 #include "canvas.h"
 
 #include <algorithm>
-#include <cmath>
 
 namespace vo {
 
@@ -50,34 +49,6 @@ void Canvas::blend(int x, int y, uint16_t color, uint32_t alpha) {
 void Canvas::rect(int x, int y, int w, int h, uint16_t color, uint8_t alpha) {
   for (int j = y; j < y + h; ++j)
     for (int i = x; i < x + w; ++i) blend(i, j, color, alpha);
-}
-
-void Canvas::capsule(float x, float y, float w, float h, uint16_t color, uint8_t alpha) {
-  const float r = std::min(w, h) / 2;
-  for (int j = std::floor(y); j < std::ceil(y + h); ++j)
-    for (int i = std::floor(x); i < std::ceil(x + w); ++i) {
-      const float px = i + 0.5f, py = j + 0.5f;
-      const float dx = px - std::clamp(px, x + r, x + w - r), dy = py - std::clamp(py, y + r, y + h - r);
-      const float cover = std::clamp(r + 0.5f - std::sqrt(dx * dx + dy * dy), 0.0f, 1.0f);
-      if (cover > 0) blend(i, j, color, static_cast<uint32_t>(cover * alpha));
-    }
-}
-
-void Canvas::circle(float cx, float cy, float radius, uint16_t color, uint8_t alpha) {
-  capsule(cx - radius, cy - radius, 2 * radius, 2 * radius, color, alpha);
-}
-
-void Canvas::arc(float cx, float cy, float radius, float thickness, float from, float to, uint16_t color, uint8_t alpha) {
-  const float half = thickness / 2;
-  for (int j = std::floor(cy - radius - 1); j <= cy + radius + 1; ++j)
-    for (int i = std::floor(cx - radius - 1); i <= cx + radius + 1; ++i) {
-      const float dx = i + 0.5f - cx, dy = j + 0.5f - cy;
-      const float cover = std::clamp(half + 0.5f - std::fabs(std::sqrt(dx * dx + dy * dy) - radius + half), 0.0f, 1.0f);
-      if (cover <= 0) continue;
-      float turn = std::atan2(dx, -dy) / (2 * 3.14159265f);
-      if (turn < 0) turn += 1;
-      if (turn >= from && turn <= to) blend(i, j, color, static_cast<uint32_t>(cover * alpha));
-    }
 }
 
 void Canvas::text(const Font& f, int x, int y, const std::u32string& s, uint16_t color, uint8_t alpha) {

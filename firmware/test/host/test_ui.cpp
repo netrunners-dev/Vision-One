@@ -63,7 +63,7 @@ static void text() {
   const auto longWord = wrap(std::u32string(60, 'm') + U" b", kText, kWidth);
   CHECK(longWord.size() > 3 && kText.width(longWord[0]) <= kWidth);
   CHECK(wrap(U"", kText, kWidth).empty() && wrap(U"   ", kText, kWidth).empty());
-  CHECK(kDigits.width(U"000000") <= kWidth && kDigits.width(U"00:00") <= kWidth);
+  CHECK(kCode.width(U"000000") <= kWidth && kClock.width(U"00:00") <= kWidth);
   for (const char32_t c : U"ČčĆćĐđŠšŽžЂђЉљЊњЋћЏџ")
     if (c) CHECK(kText.find(c).width > 0 && &kText.find(c) != &kText.find(0xFFFD));
 }
@@ -154,6 +154,41 @@ static void behaviour() {
     for (int y = 0; t > 400 && y < 17; ++y) CHECK(a.pixel(10, y) == 0 && a.pixel(60, y) == 0);
   }
 
+  // The battery never touches the date, the timer or the missing phone on its left.
+  for (const bool serb : {false, true})
+    for (const bool phone : {false, true})
+      for (const uint32_t seconds : {0u, 300u, 36000u}) {
+        const auto draw = [&](Canvas& c, int percent) {
+          Ui full = connected();
+          full.onMessage(Writer(Type::Display).u8(80).u8(0).u8(serb ? 4 : 0).bytes(), 0);
+          full.setConnected(phone, 0);
+          full.onMessage(Writer(Type::Timer).u32(seconds).text("").bytes(), 0);
+          full.setBattery(percent);
+          play(full, c, 0, 400);
+        };
+        draw(a, -1), draw(b, 100);
+        int last = 0;
+        for (int x = 0; x < kWidth; ++x)
+          for (int y = 62; y < kHeight; ++y)
+            if (a.pixel(x, y)) last = x;
+        CHECK(last > 30 && last < kWidth - 28);
+        for (int x = 0; x <= last + 3; ++x)
+          for (int y = 62; y < kHeight; ++y) CHECK(a.pixel(x, y) == b.pixel(x, y));
+      }
+
+  // The times of a song never touch a running timer between them.
+  for (const uint16_t length : {200, 754, 6000})
+    for (const uint32_t seconds : {59u, 754u, 36000u}) {
+      Ui song = connected();
+      song.onMessage(mode(Mode::Music), 0);
+      song.onMessage(Writer(Type::Music).u8(0).u16(length).u16(length).str8("A").text("B").bytes(), 0);
+      song.onMessage(Writer(Type::Timer).u32(seconds).text("").bytes(), 0);
+      play(song, a, 0, 400);
+      const int badge = kLabel.width(seconds == 59 ? U"0:59" : seconds == 754 ? U"12:34" : U"10:00:00") + 13, left = (kWidth - badge) / 2;
+      for (int y = 62; y < kHeight; ++y)
+        for (int i = 0; i < 2; ++i) CHECK(!a.pixel(left - 1 - i, y) && !a.pixel(left + badge + i, y));
+    }
+
   // Losing the phone goes back to the clock and forgets what was on screen.
   ui.setConnected(false, 7000);
   play(ui, a, 7000, 7500);
@@ -200,6 +235,7 @@ static void stills(const std::string& path) {
   Recorder r{std::ofstream(path + "/stills.raw", std::ios::binary), {}, 0};
   Ui ui;
   ui.onMessage(serbian(), 0);
+  r.still(ui);
   ui.setPasskey(428193, 0);
   r.still(ui);
   ui = connected(), ui.onMessage(serbian(), 0);
@@ -207,6 +243,9 @@ static void stills(const std::string& path) {
   ui = connected(), ui.onMessage(serbian(), 0);
   ui.onMessage(Writer(Type::Timer).u32(300).text("Čaj").bytes(), 0);
   r.still(ui, 94000);
+  ui = connected(), ui.onMessage(serbian(), 0);
+  ui.onMessage(Writer(Type::Timer).u32(1).text("Čaj je gotov").bytes(), 0);
+  r.still(ui, 1500);
   ui = connected(), ui.onMessage(serbian(), 0);
   ui.onMessage(mode(Mode::Captions), 0);
   r.still(ui, 1300);
@@ -231,9 +270,13 @@ static void stills(const std::string& path) {
   ui.onMessage(mode(Mode::Music), 0);
   ui.onMessage(music(true, "The Weeknd", "Blinding Lights"), 0);
   r.still(ui, 700);
+  ui.onMessage(music(false, "The Weeknd", "Save Your Tears"), 0);
+  r.still(ui, 700);
   ui = connected(), ui.onMessage(serbian(), 0);
-  ui.onMessage(Writer(Type::Timer).u32(1).text("Čaj je gotov").bytes(), 0);
-  r.still(ui, 1500);
+  ui.onMessage(Writer(Type::Timer).u32(300).text("").bytes(), 0);
+  ui.onMessage(mode(Mode::Captions), 0);
+  ui.onMessage(caption(1, 1, "Vidimo se za pet minuta kod fontane."), 0);
+  r.still(ui, 47000);
   ui = connected(), ui.onMessage(serbian(), 0);
   ui.setBattery(12);
   ui.setConnected(false, 0);
@@ -242,8 +285,12 @@ static void stills(const std::string& path) {
 
 static void movie(const std::string& path) {
   Recorder r{std::ofstream(path + "/movie.raw", std::ios::binary), {}, 0};
-  Ui ui = connected();
+  Ui ui;
   ui.onMessage(serbian(), 0);
+  r.run(ui, 1200);
+  ui.setConnected(true, r.now);
+  ui.onMessage(time(kUtc, 60), r.now);
+  ui.setBattery(76);
   r.run(ui, 1500);
   ui.onMessage(notification("Viber", "Ana", "Stižem za 5 minuta 🙂 Čekaj me ispred ulaza, nosim kafu."), r.now);
   r.run(ui, 6500);

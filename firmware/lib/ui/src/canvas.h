@@ -1,4 +1,4 @@
-// A 160x80 RGB565 frame buffer with anti-aliased text and shapes. No Arduino dependency.
+// A 160x80 RGB565 frame buffer with smooth text. No Arduino dependency.
 #pragma once
 
 #include <cstddef>
@@ -29,9 +29,12 @@ struct Font {
   int width(const std::u32string& s) const;
 };
 
-extern const Font kSmall;   // secondary text
-extern const Font kText;    // reading text, four lines
-extern const Font kDigits;  // clock and pairing code
+extern const Font kSmall;  // secondary text
+extern const Font kText;   // reading text, four lines
+// The brand font. These have only the characters that the screens use.
+extern const Font kClock;  // digits, 30 pixels high
+extern const Font kCode;   // digits, 20 pixels high, and the letters of ONE
+extern const Font kLabel;  // capitals, 12 pixels high
 
 constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return (r & 0xF8) << 8 | (g & 0xFC) << 3 | b >> 3; }
 
@@ -39,10 +42,6 @@ class Canvas {
  public:
   void clear();
   void rect(int x, int y, int w, int h, uint16_t color, uint8_t alpha = 255);
-  // Shapes with smooth edges. `from` and `to` are fractions of a turn, clockwise from the top.
-  void capsule(float x, float y, float w, float h, uint16_t color, uint8_t alpha = 255);
-  void circle(float cx, float cy, float radius, uint16_t color, uint8_t alpha = 255);
-  void arc(float cx, float cy, float radius, float thickness, float from, float to, uint16_t color, uint8_t alpha = 255);
   // y is the top of the line.
   void text(const Font& f, int x, int y, const std::u32string& s, uint16_t color, uint8_t alpha = 255);
   void centered(const Font& f, int y, const std::u32string& s, uint16_t color, uint8_t alpha = 255);

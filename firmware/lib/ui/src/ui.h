@@ -61,8 +61,8 @@ class Ui {
   void drawThinking(Canvas& c, uint32_t now);
   void drawMusic(Canvas& c, uint32_t now);
   void drawNotification(Canvas& c, uint32_t now);
-  void drawTimerBadge(Canvas& c, uint32_t now);
-  std::u32string dateText(uint32_t days, bool weekday) const;
+  int drawTimerBadge(Canvas& c, uint32_t now);
+  std::u32string dateText(uint32_t days) const;
   uint32_t unixNow(uint32_t now) const { return timeBase_ + (now - timeAt_) / 1000; }
 
   bool dirty_ = true;
