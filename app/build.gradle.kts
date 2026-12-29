@@ -37,6 +37,29 @@ android {
     }
 }
 
+/** Phones set to Serbian in Cyrillic get the same texts. Android does not match them with the Latin ones by itself. */
+abstract class SerbianForCyrillicPhones : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val source: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        source.get().asFile.copyTo(output.file("values-sr/strings.xml").get().asFile, overwrite = true)
+    }
+}
+
+val serbianForCyrillicPhones = tasks.register<SerbianForCyrillicPhones>("serbianForCyrillicPhones") {
+    source = layout.projectDirectory.file("src/main/res/values-b+sr+Latn/strings.xml")
+}
+
+androidComponents {
+    onVariants { it.sources.res?.addGeneratedSourceDirectory(serbianForCyrillicPhones, SerbianForCyrillicPhones::output) }
+}
+
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
