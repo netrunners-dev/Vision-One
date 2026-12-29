@@ -42,7 +42,7 @@ class QvacEngine(private val context: Context) : AiEngine {
     override val activity = MutableStateFlow<EngineActivity>(EngineActivity.Idle)
 
     private val speech = listOf(Models.WHISPER_SMALL_Q8_0 to "Whisper Small", Models.WHISPER_BASE_Q8_0 to "Whisper Base")
-    private val assistant = listOf(Models.QWEN3_1_7B_INST_Q4 to "Qwen3 1.7B", Models.QWEN3_600M_INST_Q4 to "Qwen3 0.6B")
+    private val assistant = listOf(Models.QWEN3_5_2B_MULTIMODAL_Q4_K_M to "Qwen3.5 2B", Models.QWEN3_1_7B_INST_Q4 to "Qwen3 1.7B")
     override val speechModels = speech.map(::option)
     override val assistantModels = assistant.map(::option)
 

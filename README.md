@@ -111,7 +111,7 @@ The app only talks to the [`AiEngine`](app/src/main/kotlin/dev/netrunners/vision
 |---|---|---|
 | Speech | Whisper Small or Base | 264 MB or 82 MB |
 | Translation | Bergamot | 49 MB |
-| Assistant | Qwen3 1.7B or 0.6B | 1057 MB or 382 MB |
+| Assistant | Qwen3.5 2B or Qwen3 1.7B | 1281 MB or 1057 MB |
 
 Models of this size know little Serbian. A Serbian conversation is therefore translated to English for the assistant, and the answer back.
 

@@ -99,7 +99,7 @@ private class DemoEngine : AiEngine {
     override val name = "Demo"
     override val available = true
     override val speechModels = listOf(ModelOption("a", "Whisper Small", 264), ModelOption("b", "Whisper Base", 81))
-    override val assistantModels = listOf(ModelOption("a", "Qwen3 1.7B", 1056), ModelOption("b", "Qwen3 0.6B", 382))
+    override val assistantModels = listOf(ModelOption("a", "Qwen3.5 2B", 1280), ModelOption("b", "Qwen3 1.7B", 1056))
     override val activity = MutableStateFlow<EngineActivity>(EngineActivity.Idle)
     private var questions = 0
 
