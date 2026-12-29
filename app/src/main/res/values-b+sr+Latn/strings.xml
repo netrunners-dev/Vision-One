@@ -1,0 +1,75 @@
+<resources>
+    <string name="channel_link">Veza sa naočarama</string>
+    <string name="link_off">Nije povezano</string>
+    <string name="link_bluetooth_off">Bluetooth je isključen</string>
+    <string name="link_searching">Tražim naočare…</string>
+    <string name="link_connecting">Povezujem…</string>
+    <string name="link_pairing">Unesi kod sa naočara</string>
+    <string name="link_pair_again">Ukloni Vision One u Bluetooth podešavanjima, pa poveži ponovo</string>
+    <string name="link_connected">Povezano</string>
+    <string name="connect">Poveži</string>
+    <string name="disconnect">Prekini vezu</string>
+    <string name="battery">%d%%</string>
+
+    <string name="mode_clock">Sat</string>
+    <string name="mode_captions">Titlovi</string>
+    <string name="mode_assistant">Asistent</string>
+    <string name="mode_music">Muzika</string>
+    <string name="preview">Slika na naočarama</string>
+    <string name="settings">Podešavanja</string>
+    <string name="back">Nazad</string>
+
+    <string name="timer">Tajmer</string>
+    <string name="timer_minutes">%d min</string>
+    <string name="cancel">Otkaži</string>
+    <string name="notifications">Obaveštenja</string>
+    <string name="notifications_off_hint">Dozvoli pristup obaveštenjima da bi poruke i muzika stizale na naočare.</string>
+    <string name="notifications_on_hint">Nove poruke se na nekoliko sekundi pojave na naočarama.</string>
+    <string name="allow">Dozvoli</string>
+
+    <string name="english">Engleski</string>
+    <string name="serbian">Srpski</string>
+    <string name="they_speak">Oni govore</string>
+    <string name="you_read">Ti čitaš</string>
+    <string name="swap_languages">Zameni jezike</string>
+    <string name="translate">Prevod</string>
+    <string name="start_captions">Pokreni titlove</string>
+    <string name="stop">Zaustavi</string>
+    <string name="captions_hint">Ono što ljudi govore pojavi se ovde i na naočarama.</string>
+
+    <string name="ask_hint">Pitaj nešto</string>
+    <string name="send">Pošalji</string>
+    <string name="speak">Govori</string>
+    <string name="new_chat">Novi razgovor</string>
+    <string name="assistant_hint">Pitaj glasom ili tekstom. Probaj „tajmer 5 minuta“.</string>
+    <string name="listening">Slušam…</string>
+    <string name="thinking">Razmišljam…</string>
+    <string name="i_speak">Ja govorim</string>
+
+    <string name="no_music">Ništa ne svira</string>
+    <string name="music_hint">Pusti pesmu u bilo kom plejeru i pojaviće se na naočarama.</string>
+
+    <string name="downloading">Preuzimam %1$s: %2$d%%</string>
+    <string name="loading">Učitavam %s…</string>
+    <string name="engine_unavailable">Za AI funkcije treba telefon sa 64-bitnim Arm procesorom.</string>
+    <string name="microphone_needed">Dozvoli mikrofon da bi ovo radilo.</string>
+
+    <string name="display">Ekran</string>
+    <string name="brightness">Osvetljenje</string>
+    <string name="screen_off">Ugasi kad miruje</string>
+    <string name="never">Nikad</string>
+    <string name="seconds">%d s</string>
+    <string name="mirror">Slika u ogledalu</string>
+    <string name="mirror_hint">Za sočiva koja okreću tekst</string>
+    <string name="rotate">Naopako</string>
+    <string name="apps">Aplikacije</string>
+    <string name="ai">AI na telefonu</string>
+    <string name="ai_hint">Koristi %s. Govor ne napušta telefon. Modeli se preuzimaju jednom.</string>
+    <string name="speech_model">Govor</string>
+    <string name="assistant_model">Asistent</string>
+    <string name="megabytes">%d MB</string>
+    <string name="cyrillic">Srpski na ćirilici</string>
+    <string name="glasses">Naočare</string>
+    <string name="firmware">Firmware %s</string>
+    <string name="forget">Zaboravi ove naočare</string>
+</resources>

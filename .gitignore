@@ -27,3 +27,6 @@ firmware/build/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# QVAC SDK, fetched by app/tools/fetch-qvac.sh
+app/.maven/

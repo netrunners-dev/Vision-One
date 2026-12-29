@@ -1,0 +1,174 @@
+package dev.netrunners.visionone.ai
+
+import android.content.Context
+import android.os.Build
+import io.tether.qvac.sdk.QvacClient
+import io.tether.qvac.sdk.QvacCompletionOptions
+import io.tether.qvac.sdk.QvacGenerationOptions
+import io.tether.qvac.sdk.QvacMessage
+import io.tether.qvac.sdk.QvacProgressEvent
+import io.tether.qvac.sdk.barekit.AndroidServiceTransport
+import io.tether.qvac.sdk.completion
+import io.tether.qvac.sdk.generated.ModelConstant
+import io.tether.qvac.sdk.generated.Models
+import io.tether.qvac.sdk.generated.schema.TranscribeStreamRequest
+import io.tether.qvac.sdk.models
+import io.tether.qvac.sdk.run
+import io.tether.qvac.sdk.speech
+import io.tether.qvac.sdk.translation
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** Runs everything on the phone with the QVAC SDK. Models are downloaded on first use and kept by the SDK. */
+class QvacEngine(private val context: Context) : AiEngine {
+    override val name = "QVAC"
+    override val available = "arm64-v8a" in Build.SUPPORTED_ABIS
+    override val activity = MutableStateFlow<EngineActivity>(EngineActivity.Idle)
+
+    private val speech = listOf(Models.WHISPER_SMALL_Q8_0 to "Whisper Small", Models.WHISPER_BASE_Q8_0 to "Whisper Base")
+    private val assistant = listOf(Models.QWEN3_1_7B_INST_Q4 to "Qwen3 1.7B", Models.QWEN3_600M_INST_Q4 to "Qwen3 0.6B")
+    override val speechModels = speech.map(::option)
+    override val assistantModels = assistant.map(::option)
+
+    private val mutex = Mutex()
+    private var client: QvacClient? = null
+
+    /** Loaded model ids by what they were loaded for. */
+    private val loaded = mutableMapOf<Purpose, Loaded>()
+
+    private enum class Purpose { Speech, Assistant, Translation }
+    private data class Loaded(val key: String, val id: String)
+
+    override fun transcribe(audio: Flow<ByteArray>, language: Language, model: String?): Flow<Heard> = flow {
+        val source = choose(speech, model)
+        val id = load(Purpose.Speech, source, "${source.first.name}:${language.code}", whisper(language))
+        val request = TranscribeStreamRequest(modelId = id, emitVadEvents = true, endOfTurnSilenceMs = 1200)
+        connected().speech.transcribeStream(request, audio).collect { event ->
+            event.error?.let { throw EngineException(it) }
+            val text = (event.text ?: event.segment?.text)?.trim()
+            if (!text.isNullOrEmpty()) emit(Heard.Final(text))
+            if (event.endOfTurn != null) emit(Heard.EndOfTurn)
+        }
+    }
+
+    override suspend fun translate(text: String, from: Language, to: Language): String {
+        val model = if (from == Language.English) Models.BERGAMOT_EN_SR else Models.BERGAMOT_SR_EN
+        val config = buildJsonObject {
+            put("engine", "Bergamot")
+            put("from", from.code)
+            put("to", to.code)
+            put("beamSize", 1)
+            put("normalize", 1)
+        }
+        val id = load(Purpose.Translation, model to "Bergamot", model.name, config)
+        return connected().translation
+            .run(modelId = id, text = text, modelType = model.engine, from = from.code, to = to.code, stream = false)
+            .text().trim()
+    }
+
+    override fun answer(turns: List<Turn>, model: String?): Flow<String> = flow {
+        val source = choose(assistant, model)
+        val id = load(Purpose.Assistant, source, source.first.name, llm())
+        val run = connected().completion.run(
+            modelId = id,
+            history = listOf(QvacMessage.system(INSTRUCTIONS)) +
+                turns.map { if (it.fromUser) QvacMessage.user(it.text) else QvacMessage.assistant(it.text) },
+            options = QvacCompletionOptions(
+                captureThinking = true, // keeps the model's reasoning out of the answer
+                generation = QvacGenerationOptions(temperature = 0.6, predict = 400, reasoningBudget = 0),
+            ),
+        )
+        emitAll(run.tokens.onCompletion { if (it != null) withContext(NonCancellable) { run.cancel() } })
+        run.final.await()
+    }
+
+    override suspend fun release() = mutex.withLock {
+        loaded.values.forEach { runCatching { client?.models?.unload(it.id, clearStorage = false) } }
+        loaded.clear()
+        client?.close()
+        client = null
+    }
+
+    private suspend fun connected(): QvacClient = mutex.withLock { open() }
+
+    private suspend fun open(): QvacClient = client ?: QvacClient(AndroidServiceTransport.connect(context)).also { client = it }
+
+    /** Loads a model, or returns it when the same one is loaded already. One model per purpose stays in memory. */
+    private suspend fun load(purpose: Purpose, source: Pair<ModelConstant, String>, key: String, config: JsonObject): String =
+        mutex.withLock {
+            loaded[purpose]?.let { current ->
+                if (current.key == key) return@withLock current.id
+                loaded.remove(purpose)
+                runCatching { open().models.unload(current.id, clearStorage = false) }
+            }
+            val (model, title) = source
+            activity.value = EngineActivity.Loading(title)
+            try {
+                var id: String? = null
+                open().models.loadWithProgress(model.src, model.engine, model.name, modelConfig = config).collect { event ->
+                    when (event) {
+                        is QvacProgressEvent.Progress -> {
+                            val percent = event.value.percentage.toInt()
+                            activity.value =
+                                if (percent < 100) EngineActivity.Downloading(title, percent) else EngineActivity.Loading(title)
+                        }
+                        is QvacProgressEvent.Result -> {
+                            if (!event.value.success) throw EngineException(event.value.error ?: "$title did not load")
+                            id = event.value.modelId
+                        }
+                    }
+                }
+                (id ?: throw EngineException("$title did not load")).also { loaded[purpose] = Loaded(key, it) }
+            } finally {
+                activity.value = EngineActivity.Idle
+            }
+        }
+
+    private fun whisper(language: Language) = buildJsonObject {
+        put("audioFormat", "s16le")
+        put("language", language.code)
+        put("strategy", "greedy")
+        put("threads", 4)
+        put("translate", false)
+        put("noTimestamps", true)
+        put("suppressBlank", true)
+        put("suppressNst", true)
+        put("temperature", 0.0)
+        put("vadModelSrc", Models.VAD_SILERO_5_1_2.src)
+        put("vadParams", buildJsonObject {
+            put("threshold", 0.6)
+            put("minSpeechDurationMs", 250)
+            put("minSilenceDurationMs", 300)
+            put("maxSpeechDurationS", 7.0) // long sentences appear in parts instead of all at the end
+            put("speechPadMs", 100)
+        })
+        put("contextParams", buildJsonObject { put("useGpu", true) })
+    }
+
+    private fun llm() = buildJsonObject {
+        put("ctxSize", 2048)
+        put("device", "gpu")
+        put("gpuLayers", 99)
+    }
+
+    private fun choose(models: List<Pair<ModelConstant, String>>, id: String?) = models.firstOrNull { it.first.name == id } ?: models.first()
+
+    private fun option(model: Pair<ModelConstant, String>) =
+        ModelOption(model.first.name, model.second, (model.first.expectedSize / 1_000_000).toInt())
+
+    private companion object {
+        const val INSTRUCTIONS =
+            "You answer on the tiny screen of smart glasses. Answer in the language of the question, in one or two short " +
+                "sentences. Use plain text without lists, markdown or emoji. Say so when you do not know."
+    }
+}
