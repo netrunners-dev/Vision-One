@@ -11,6 +11,6 @@ protocol=$!
 cxx firmware/lib/protocol/src/*.cpp firmware/lib/ui/src/*.cpp firmware/test/host/test_ui.cpp -o "$out/ui.exe" &
 ui=$!
 wait $protocol && wait $ui
-"$out/protocol.exe" docs/protocol-vectors.txt
+"$out/protocol.exe" docs/protocol-vectors.txt docs/sound-vectors.txt
 "$out/ui.exe" "$out"
 uvx --with pillow==13.0.0 python firmware/tools/preview.py "$out" docs/images

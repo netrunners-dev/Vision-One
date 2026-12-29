@@ -19,13 +19,17 @@ enum class Type : uint8_t {
   Time = 0x02,
   Mode = 0x03,
   Display = 0x04,
+  Microphone = 0x05,
   Caption = 0x10,
   Assistant = 0x11,
   Notification = 0x12,
   Music = 0x13,
   Timer = 0x14,
+  Update = 0x20,
   Info = 0x81,
   Status = 0x82,
+  Wake = 0x83,
+  UpdateStatus = 0x84,
 };
 
 enum class Mode : uint8_t { Clock = 0, Captions = 1, Assistant = 2, Music = 3 };
@@ -37,6 +41,7 @@ enum Capability : uint16_t {
   kCapBacklight = 1 << 1,
   kCapMicrophone = 1 << 2,
   kCapMotion = 1 << 3,
+  kCapUpdate = 1 << 4,
 };
 
 // Reads fields in order. After a read past the end, ok() is false and every value is zero or empty.

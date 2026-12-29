@@ -64,6 +64,7 @@ static void text() {
   CHECK(longWord.size() > 3 && kText.width(longWord[0]) <= kWidth);
   CHECK(wrap(U"", kText, kWidth).empty() && wrap(U"   ", kText, kWidth).empty());
   CHECK(kCode.width(U"000000") <= kWidth && kClock.width(U"00:00") <= kWidth);
+  CHECK(kTitle.has(U"Žal za mladošću, đače? Đak Café – Motörhead’s") && !kTitle.has(U"Ђурђевдан") && !kTitle.has(U"千本桜"));
   for (const char32_t c : U"ČčĆćĐđŠšŽžЂђЉљЊњЋћЏџ")
     if (c) CHECK(kText.find(c).width > 0 && &kText.find(c) != &kText.find(0xFFFD));
 }
@@ -184,10 +185,24 @@ static void behaviour() {
       song.onMessage(Writer(Type::Music).u8(0).u16(length).u16(length).str8("A").text("B").bytes(), 0);
       song.onMessage(Writer(Type::Timer).u32(seconds).text("").bytes(), 0);
       play(song, a, 0, 400);
-      const int badge = kLabel.width(seconds == 59 ? U"0:59" : seconds == 754 ? U"12:34" : U"10:00:00") + 13, left = (kWidth - badge) / 2;
+      const int badge = kSmall.width(seconds == 59 ? U"0:59" : seconds == 754 ? U"12:34" : U"10:00:00") + 16, left = (kWidth - badge) / 2;
       for (int y = 62; y < kHeight; ++y)
         for (int i = 0; i < 2; ++i) CHECK(!a.pixel(left - 1 - i, y) && !a.pixel(left + badge + i, y));
     }
+
+  // A long name runs between the mark and the name of the app, and touches neither.
+  Ui note = connected();
+  note.onMessage(notification("Viber", "Nikola Ranđelović i Luka Rakić", "Zdravo"), 0);
+  const int app = kWidth - 3 - kSmall.width(U"Viber");
+  bool moved = false;
+  for (uint32_t t = 0; t < 6000; t += 33) {
+    note.render(a, t);
+    if (t < 400) continue;
+    if (t > 500) moved |= !same(a, b);
+    b = a;
+    for (int y = 0; y < 20; ++y) CHECK(!a.pixel(4, y) && !a.pixel(6, y) && !a.pixel(app - 2, y) && !a.pixel(app - 4, y));
+  }
+  CHECK(moved);
 
   // Losing the phone goes back to the clock and forgets what was on screen.
   ui.setConnected(false, 7000);
@@ -201,6 +216,46 @@ static void behaviour() {
 }
 
 // Broken input must never crash or draw outside the canvas.
+static void wakeWord() {
+  Canvas a, b;
+  // The glasses listen before the phone says so, and look the same afterwards.
+  Ui ui = connected(), told = connected();
+  play(ui, a, 0, 500);
+  ui.listen(true, 1000);
+  told.onMessage(mode(Mode::Assistant), 1000);
+  told.onMessage(assistant(AssistantState::Listening), 1000);
+  play(ui, a, 1000, 1600), play(told, b, 1000, 1600);
+  CHECK(same(a, b));
+  // It works again while the last answer is still there.
+  told.onMessage(assistant(AssistantState::Append, "42"), 1700);
+  play(told, b, 1700, 2300);
+  CHECK(!same(a, b));
+  told.listen(true, 2400);
+  play(ui, a, 1600, 3000), play(told, b, 2400, 3000);
+  CHECK(same(a, b));
+  // Without the phone the clock comes back.
+  ui.listen(false, 3000);
+  Ui clock = connected();
+  play(ui, a, 3000, 3600), play(clock, b, 3000, 3600);
+  CHECK(same(a, b));
+}
+
+static void newProgram() {
+  Canvas a, b;
+  Ui ui = connected();
+  ui.onMessage(Writer(Type::Display).u8(100).u8(5).u8(0).bytes(), 0);
+  ui.setUpdate(0, 0);
+  play(ui, a, 0, 500);
+  CHECK(!ui.render(a, 20000) && ui.screenOn(20000));  // stays on, and only draws when there is progress
+  ui.onMessage(notification("Viber", "Luka Rakić", "Zdravo"), 20000);
+  ui.setUpdate(50, 20000);
+  play(ui, b, 20000, 20500);
+  CHECK(!same(a, b));
+  ui.setConnected(false, 21000);
+  play(ui, a, 21000, 21600);
+  CHECK(!same(a, b) && !ui.screenOn(30000));
+}
+
 static void noise() {
   Canvas c;
   Ui ui = connected();
@@ -264,8 +319,8 @@ static void stills(const std::string& path) {
   ui.onMessage(assistant(AssistantState::Append, "Beograd ima oko 1,7 miliona stanovnika i leži na ušću Save u Dunav. To je glavni i najveći grad Srbije."), 0);
   r.still(ui, 4200);
   ui = connected(), ui.onMessage(serbian(), 0);
-  ui.onMessage(notification("Viber", "Ana", "Stižem za 5 minuta 🙂 Čekaj me ispred ulaza, nosim kafu."), 0);
-  r.still(ui, 1500);
+  ui.onMessage(notification("Viber", "Nikola Ranđelović", "Stižem za 5 minuta 🙂 Čekaj me ispred ulaza, nosim kafu."), 0);
+  r.still(ui, 1300);
   ui = connected(), ui.onMessage(serbian(), 0);
   ui.onMessage(mode(Mode::Music), 0);
   ui.onMessage(music(true, "The Weeknd", "Blinding Lights"), 0);
@@ -277,6 +332,9 @@ static void stills(const std::string& path) {
   ui.onMessage(mode(Mode::Captions), 0);
   ui.onMessage(caption(1, 1, "Vidimo se za pet minuta kod fontane."), 0);
   r.still(ui, 47000);
+  ui = connected(), ui.onMessage(serbian(), 0);
+  ui.setUpdate(42, 0);
+  r.still(ui);
   ui = connected(), ui.onMessage(serbian(), 0);
   ui.setBattery(12);
   ui.setConnected(false, 0);
@@ -292,7 +350,7 @@ static void movie(const std::string& path) {
   ui.onMessage(time(kUtc, 60), r.now);
   ui.setBattery(76);
   r.run(ui, 1500);
-  ui.onMessage(notification("Viber", "Ana", "Stižem za 5 minuta 🙂 Čekaj me ispred ulaza, nosim kafu."), r.now);
+  ui.onMessage(notification("Viber", "Nikola Ranđelović", "Stižem za 5 minuta 🙂 Čekaj me ispred ulaza, nosim kafu."), r.now);
   r.run(ui, 6500);
   ui.onMessage(mode(Mode::Captions), r.now);
   r.run(ui, 1500);
@@ -304,7 +362,8 @@ static void movie(const std::string& path) {
   for (int i = 0; i < 3; ++i) ui.onMessage(caption(3, i == 2, more[i]), r.now), r.run(ui, 400);
   ui.onMessage(caption(3, 3, "Hoćemo li na kafu?"), r.now);
   r.run(ui, 2000);
-  ui.onMessage(mode(Mode::Assistant), r.now);
+  ui.listen(true, r.now);
+  r.run(ui, 1800);
   ui.onMessage(assistant(AssistantState::Thinking), r.now);
   r.run(ui, 1500);
   for (const char* part : {"Beograd ima oko ", "1,7 miliona ", "stanovnika i leži ", "na ušću Save u ", "Dunav. To je ", "glavni i najveći ", "grad Srbije."})
@@ -312,13 +371,15 @@ static void movie(const std::string& path) {
   r.run(ui, 4500);
   ui.onMessage(mode(Mode::Music), r.now);
   ui.onMessage(music(true, "The Weeknd", "Blinding Lights"), r.now);
-  r.run(ui, 2500);
+  r.run(ui, 7000);
 }
 
 int main(int argc, char** argv) {
   text();
   redraws();
   behaviour();
+  wakeWord();
+  newProgram();
   noise();
   if (argc > 1) stills(argv[1]), movie(argv[1]);
   std::puts(failures ? "FAILED" : "OK");

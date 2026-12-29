@@ -1,18 +1,19 @@
 """Rasterizes the fonts of the glasses into lib/ui/src/font_data.cpp as 4-bit coverage.
 
-Text uses Roboto Condensed. The clock, codes and labels use the brand font, which app/tools/make_font.py makes.
+The brand font is for large numbers and titles, and app/tools/make_font.py makes it. Everything else is Roboto Condensed.
+Both are the files that the app uses.
 Run: uvx --with pillow==13.0.0 python firmware/tools/gen_fonts.py
 """
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
-ROBOTO = ROOT / "assets/fonts/RobotoCondensed[wght].ttf"
-BRAND = ROOT.parent / "app/src/main/res/font/vision_pixel.ttf"
+FOLDER = ROOT.parent / "app/src/main/res/font"
+ROBOTO, BRAND = FOLDER / "roboto_condensed.ttf", FOLDER / "vision_pixel.ttf"
 TEXT = [(0x20, 0x7E), (0xA0, 0x17F), (0x400, 0x45F), (0x490, 0x491), (0x2010, 0x2011), (0x2013, 0x2015), (0x2017, 0x201E), (0x2020, 0x2022), (0x2025, 0x2027), (0x2030, 0x2030), (0x2032, 0x2033), (0x2039, 0x203A), (0x20AC, 0x20AC), (0x2122, 0x2122), (0xFFFD, 0xFFFD)]
 DIGITS = [(0x20, 0x20), (0x30, 0x3A)]
 CODE = [(0x20, 0x20), (0x30, 0x39), (0x45, 0x45), (0x4E, 0x4F)]  # digits, and the letters of ONE
-LABEL = [(0x20, 0x5A), (0x106, 0x106), (0x10C, 0x10C), (0x110, 0x110), (0x160, 0x160), (0x17D, 0x17D)]
+TITLE = [(0x20, 0x7E), (0xA1, 0xFF), (0x106, 0x107), (0x10C, 0x10D), (0x110, 0x111), (0x152, 0x153), (0x160, 0x161), (0x17D, 0x17E), (0x2013, 0x2014), (0x2018, 0x2019), (0x201C, 0x201E), (0x2026, 0x2026)]
 
 # The brand font is drawn on a grid: its strokes are 200 of 2048 units wide and its corners step by 50.
 # These sizes make a stroke exactly 6, 4 and 2 pixels wide.
@@ -23,7 +24,7 @@ FONTS = [
     ("kText", ROBOTO, 18, 500, 20, TEXT),
     ("kClock", BRAND, 6 * STROKE, None, 36, DIGITS),
     ("kCode", BRAND, 4 * STROKE, None, 24, CODE),
-    ("kLabel", BRAND, 2 * STROKE, None, 12, LABEL),
+    ("kTitle", BRAND, 2 * STROKE, None, 16, TITLE),
 ]
 
 

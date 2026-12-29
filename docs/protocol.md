@@ -12,11 +12,14 @@ All integers are little-endian. All text is UTF-8.
 | Service | `7a1e0001-5b0c-4f7e-9d3a-56495349304e` | |
 | RX, phone to glasses | `7a1e0002-5b0c-4f7e-9d3a-56495349304e` | write, encrypted |
 | TX, glasses to phone | `7a1e0003-5b0c-4f7e-9d3a-56495349304e` | notify |
+| SOUND, glasses to phone | `7a1e0004-5b0c-4f7e-9d3a-56495349304e` | notify |
+| UPDATE, phone to glasses | `7a1e0005-5b0c-4f7e-9d3a-56495349304e` | write without response, encrypted |
 
 - The phone requests an MTU of 247. Everything also works at the default MTU of 23, only slower.
 - Pairing uses LE Secure Connections with a six-digit code shown on the glasses. The bond is stored, so this happens once.
 - The glasses only send after a paired phone has written HELLO, so an unpaired one never learns anything.
-- The phone writes with response. That gives ordering, delivery and flow control without extra protocol.
+- The phone writes to RX with response. That gives ordering, delivery and flow control without extra protocol.
+- Messages go over RX and TX. SOUND and UPDATE carry packets of their own, described below.
 
 ## Frames
 
@@ -55,11 +58,13 @@ The length of a message is known from its last frame. Receivers ignore unknown t
 | `0x02` | TIME | `u32` Unix time in UTC seconds, `i16` offset from UTC in minutes, `u8` 1 for a 24-hour clock |
 | `0x03` | MODE | `u8` mode |
 | `0x04` | DISPLAY | `u8` brightness 0 to 100, `u8` screen-off delay in seconds (0 = never), `u8` flags: bit 0 = mirror, bit 1 = rotate 180°, bit 2 = texts in Serbian |
+| `0x05` | MICROPHONE | `u8` flags: bit 0 = send sound, bit 1 = listen for the wake word; `u8` wake word, counted from 0 in the order of INFO |
 | `0x10` | CAPTION | `u16` line id, `u8` flags: bit 0 = final, bit 1 = translated; `text` |
 | `0x11` | ASSISTANT | `u8` state; `text` |
 | `0x12` | NOTIFICATION | `u8` seconds to show, `str8` app, `str8` title, `text` body |
 | `0x13` | MUSIC | `u8` 1 when playing, `u16` position in seconds, `u16` duration in seconds, `str8` artist, `text` title |
 | `0x14` | TIMER | `u32` seconds left (0 = stop), `text` label |
+| `0x20` | UPDATE | `u32` size of a new program in bytes (0 = stop) |
 
 Modes: `0` clock, `1` captions, `2` assistant, `3` music.
 
@@ -73,24 +78,45 @@ NOTIFICATION is shown over the current mode and then the glasses return to it. T
 
 | Type | Name | Body |
 |---|---|---|
-| `0x81` | INFO | `u8` protocol version, `u8` board, `u8` width, `u8` height, `u16` capabilities, `str8` firmware version |
+| `0x81` | INFO | `u8` protocol version, `u8` board, `u8` width, `u8` height, `u16` capabilities, `str8` firmware version, `u32` build, `str8` wake words, one on each line |
 | `0x82` | STATUS | `u8` battery percent (255 = unknown), `u16` battery millivolts (0 = unknown) |
+| `0x83` | WAKE | |
+| `0x84` | UPDATE_STATUS | `u8` state: `0` receiving, `1` done, `2` failed; `u32` offset up to which the program has arrived |
 
 INFO answers HELLO. STATUS follows INFO, and is sent again when the percentage changes.
 
 Boards: `1` ESP32-C3 SuperMini, `2` ESP32-S3.
 
-Capabilities: bit 0 = battery level, bit 1 = backlight control, bit 2 = microphone, bit 3 = motion sensor. The app hides what the glasses do not have. A microphone needs its own characteristic, which will be added with the first board that has one.
+Capabilities: bit 0 = battery level, bit 1 = backlight control, bit 2 = microphone, bit 3 = motion sensor, bit 4 = updates over Bluetooth. The app hides what the glasses do not have.
+
+The build differs between any two programs, also when they have the same version. It is the start of `app_elf_sha256`, which is at offset `0xB0` of the program's file. The version stands in the file after the text `vision-one-firmware `.
+
+## Sound
+
+The microphone is off until MICROPHONE says what it is for. While it only listens for the wake word, the sound stays on the glasses.
+
+When they hear the word, the glasses show that they are listening, send WAKE and start to send sound right away. The phone takes over with a MICROPHONE message that asks for sound, and ends it with one that does not. Without an answer from the phone the glasses stop after 8 seconds.
+
+A SOUND packet holds a `u8` sequence number, the `i16` last sample before it, the `u8` step index and then 16 kHz mono sound as IMA ADPCM with 4 bits for each sample, the first one in the low half of a byte. Every packet can be read without the ones before it. The sequence number adds one per packet and wraps at 255, so the phone can put silence in the place of lost packets. A packet has up to 480 samples (30 ms), or as many as fit.
+
+## New programs
+
+1. The phone sends UPDATE with the size. The glasses answer with UPDATE_STATUS, state `0` and offset 0, or `2` when they cannot take it.
+2. The phone writes packets to UPDATE: a `u32` offset and the bytes that belong there. It stays at most 12 KB ahead of the last offset that it was told.
+3. The glasses write them next to the running program and send UPDATE_STATUS about every 4 KB. They ignore packets that do not continue what they have. After 3 seconds without a status the phone starts again from the last offset.
+4. With the last byte the glasses check the program. They answer with state `1` and start it, or with `2` and keep the old one.
+
+A new program has to receive HELLO from a paired phone once. If the glasses start again before that, they go back to the program before it. A disconnection stops an update.
 
 ## Connection
 
-1. The phone connects, raises the MTU, subscribes to TX and sends HELLO.
+1. The phone connects, raises the MTU, subscribes to TX and SOUND, and sends HELLO.
 2. The glasses answer with INFO and STATUS.
 3. If the protocol versions differ, the app says which side needs an update and sends nothing else.
-4. The phone sends TIME, DISPLAY and MODE, then the content of the current mode.
+4. The phone sends TIME, DISPLAY, MICROPHONE and MODE, then the content of the current mode.
 
 When the link drops, the glasses return to the clock, keep counting time and advertise again. The phone reconnects on its own.
 
 ## Test vectors
 
-`docs/protocol-vectors.txt` holds encoded messages and frame sequences. The firmware and the app both run their tests against that file, so the two implementations cannot drift apart.
+`docs/protocol-vectors.txt` holds encoded messages and frame sequences, `docs/sound-vectors.txt` samples and their SOUND packets. The firmware and the app both run their tests against these files, so the two implementations cannot drift apart.

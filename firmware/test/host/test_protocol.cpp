@@ -1,9 +1,11 @@
 // Host tests for the protocol library. Run with firmware/test/host/run.sh.
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
 
 #include "protocol.h"
+#include "sound.h"
 
 using Bytes = std::vector<uint8_t>;
 
@@ -121,8 +123,45 @@ static void utf8() {
   CHECK(w.bytes().size() == vo::kMaxMessage);
 }
 
+static void sound(const char* path) {
+  std::ifstream in(path);
+  CHECK(in.good());
+  vo::SoundEncoder encoder;
+  std::string line;
+  int count = 0;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    std::istringstream row(line);
+    std::string pcm, packet;
+    row >> pcm >> packet;
+    const Bytes bytes = hex(pcm);
+    std::vector<int16_t> samples;
+    for (size_t i = 0; i < bytes.size(); i += 2) samples.push_back(static_cast<int16_t>(bytes[i] | bytes[i + 1] << 8));
+    CHECK(encoder.encode(samples.data(), samples.size()) == hex(packet));
+    CHECK(vo::decodeSound(hex(packet)).size() == samples.size());
+    ++count;
+  }
+  CHECK(count == 4);
+  CHECK(vo::decodeSound({0, 0, 0}).empty() && vo::decodeSound({0, 0, 0, 89, 1}).empty());
+
+  // Speech-like sound comes back at least 20 dB above the error.
+  encoder.reset();
+  double signal = 0, error = 0;
+  for (int packet = 0; packet < 33; ++packet) {
+    int16_t samples[480];
+    for (int i = 0; i < 480; ++i) {
+      const double t = (packet * 480 + i) / 16000.0;
+      samples[i] = static_cast<int16_t>((3000 * std::sin(t * 6.283 * 180) + 1500 * std::sin(t * 6.283 * 950) + 400 * std::sin(t * 6.283 * 2600)) * std::sin(t * 9));
+    }
+    const std::vector<int16_t> back = vo::decodeSound(encoder.encode(samples, 480));
+    for (int i = 0; i < 480; ++i) signal += double(samples[i]) * samples[i], error += std::pow(samples[i] - back[i], 2);
+  }
+  CHECK(10 * std::log10(signal / error) > 20);
+}
+
 int main(int argc, char** argv) {
   vectors(argc > 1 ? argv[1] : "docs/protocol-vectors.txt");
+  sound(argc > 2 ? argv[2] : "docs/sound-vectors.txt");
   assembler();
   reader();
   utf8();

@@ -23,6 +23,8 @@ class Ui {
   void setConnected(bool connected, uint32_t now);
   void setPasskey(int32_t code, uint32_t now);  // negative hides it
   void setBattery(int percent);                 // negative means unknown
+  void setUpdate(int percent, uint32_t now);    // progress of a new program, negative hides it
+  void listen(bool on, uint32_t now);           // the assistant before the phone says so, or the clock again
 
   // Redraws when something changed or moves. Returns true when the canvas has a new picture.
   // Draws nothing while the screen is off.
@@ -34,7 +36,7 @@ class Ui {
   bool rotated() const { return rotated_; }
 
  private:
-  enum class View : uint8_t { None, Passkey, TimerDone, Notification, Clock, Captions, Listening, Thinking, Answer, Music };
+  enum class View : uint8_t { None, Passkey, Update, TimerDone, Notification, Clock, Captions, Listening, Thinking, Answer, Music };
 
   struct Line {
     uint16_t id;
@@ -52,8 +54,11 @@ class Ui {
   void touch(uint32_t now);
   void redrawIn(uint32_t now, uint32_t ms);
   View view() const;
+  void enter(Mode mode, uint32_t now);
   void drawScroller(Canvas& c, Scroller& s, const Font& f, int top, int bottom, uint16_t color, uint32_t now);
+  void drawTitle(Canvas& c, const std::u32string& s, int x, int y, int width, bool centered, uint32_t since, uint32_t now);
   void drawPasskey(Canvas& c);
+  void drawUpdate(Canvas& c);
   void drawTimerDone(Canvas& c, uint32_t now);
   void drawClock(Canvas& c, uint32_t now);
   void drawCaptions(Canvas& c, uint32_t now);
@@ -72,7 +77,7 @@ class Ui {
   uint32_t lastActivity_ = 0;
   bool connected_ = false;
   int32_t passkey_ = -1;
-  int battery_ = -1;
+  int battery_ = -1, update_ = -1;
   Mode mode_ = Mode::Clock;
 
   bool hasTime_ = false, clock24_ = true;

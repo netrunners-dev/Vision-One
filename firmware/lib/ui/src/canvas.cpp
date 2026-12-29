@@ -12,6 +12,12 @@ const Glyph& Font::find(char32_t c) const {
   return glyphs[last.index + (last.last - last.first)];
 }
 
+bool Font::has(const std::u32string& s) const {
+  return std::all_of(s.begin(), s.end(), [this](char32_t c) {
+    return std::any_of(ranges, ranges + rangeCount, [c](const GlyphRange& r) { return c >= r.first && c <= r.last; });
+  });
+}
+
 int Font::width(const std::u32string& s) const {
   int w = 0;
   for (const char32_t c : s) w += find(c).advance;
@@ -24,16 +30,17 @@ void Canvas::clear() {
   unclip();
 }
 
-void Canvas::clip(int x, int y, int w, int h, int fadeSides, int fadeTop, int fadeBottom) {
+void Canvas::clip(int x, int y, int w, int h, int fadeLeft, int fadeRight, int fadeTop, int fadeBottom) {
   x0_ = std::max(x, 0), y0_ = std::max(y, 0);
   x1_ = std::min(x + w, kWidth), y1_ = std::min(y + h, kHeight);
-  fadeSides_ = fadeSides, fadeTop_ = fadeTop, fadeBottom_ = fadeBottom;
+  fadeLeft_ = fadeLeft, fadeRight_ = fadeRight, fadeTop_ = fadeTop, fadeBottom_ = fadeBottom;
 }
 
 void Canvas::blend(int x, int y, uint16_t color, uint32_t alpha) {
   y += dy_;
   if (x < x0_ || x >= x1_ || y < y0_ || y >= y1_) return;
-  if (fadeSides_) alpha = alpha * std::min({x - x0_ + 1, x1_ - x, fadeSides_}) / fadeSides_;
+  if (fadeLeft_) alpha = alpha * std::min(x - x0_ + 1, fadeLeft_) / fadeLeft_;
+  if (fadeRight_) alpha = alpha * std::min(x1_ - x, fadeRight_) / fadeRight_;
   if (fadeTop_) alpha = alpha * std::min(y - y0_ + 1, fadeTop_) / fadeTop_;
   if (fadeBottom_) alpha = alpha * std::min(y1_ - y, fadeBottom_) / fadeBottom_;
   alpha = alpha * alpha_ / 255;
