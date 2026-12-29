@@ -198,6 +198,9 @@ class QvacEngine(private val context: Context) : AiEngine {
         put("suppressBlank", true)
         put("suppressNst", true)
         put("temperature", 0.0)
+        // Whisper always works through 30 seconds of sound. Speech is cut after 7, so half of that is enough,
+        // and a processor keeps up with live speech.
+        put("audioCtx", 768)
         put("vadModelSrc", Models.VAD_SILERO_5_1_2.src)
         put("vadParams", buildJsonObject {
             put("threshold", 0.6)
