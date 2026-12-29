@@ -26,6 +26,9 @@ static Bytes assistant(AssistantState s, const std::string& text = "") {
 static Bytes notification(const char* app, const char* title, const char* body) {
   return Writer(Type::Notification).u8(6).str8(app).str8(title).text(body).bytes();
 }
+static Bytes question(uint8_t seconds, const char* text) { return Writer(Type::Question).u8(seconds).text(text).bytes(); }
+static Bytes screenOff(uint8_t seconds) { return Writer(Type::Display).u8(80).u8(seconds).u8(0).bytes(); }
+static Bytes timer(uint32_t seconds, const char* label = "") { return Writer(Type::Timer).u32(seconds).text(label).bytes(); }
 static Bytes music(bool playing, const char* artist, const char* title) {
   return Writer(Type::Music).u8(playing).u16(83).u16(200).str8(artist).text(title).bytes();
 }
@@ -215,7 +218,6 @@ static void behaviour() {
   CHECK(same(a, b));
 }
 
-// Broken input must never crash or draw outside the canvas.
 static void wakeWord() {
   Canvas a, b;
   // The glasses listen before the phone says so, and look the same afterwards.
@@ -256,16 +258,173 @@ static void newProgram() {
   CHECK(!same(a, b) && !ui.screenOn(30000));
 }
 
+static void questions() {
+  Canvas before, a, b;
+  Ui ui = connected();
+  play(ui, before, 0, 500);
+  CHECK(!ui.asking());
+  ui.onMessage(question(10, "Luka Rakić?"), 500);
+  play(ui, a, 500, 1500);
+  CHECK(ui.asking() && !same(a, before));
+  ui.answer(true, 1500);
+  play(ui, b, 1500, 1700);
+  CHECK(!ui.asking() && !same(a, b));  // shows the answer, and takes only one
+  ui.onMessage(question(0, ""), 1700);
+  play(ui, b, 1700, 2300);
+  CHECK(!same(b, before));             // the phone does not cut it off
+  play(ui, b, 2300, 3200);
+  CHECK(same(b, before));
+
+  // The next question replaces the answer to the one before it.
+  ui.onMessage(question(10, "Luka Rakić?"), 4000);
+  ui.answer(false, 5000);
+  ui.onMessage(question(10, "Luka Primerić?"), 5100);
+  CHECK(ui.asking());
+  play(ui, a, 5100, 14000);
+  CHECK(ui.asking() && !same(a, before));
+  play(ui, a, 14000, 16000);  // nobody answers
+  CHECK(!ui.asking() && same(a, before));
+  ui.onMessage(question(10, "Luka Rakić?"), 20000);
+  ui.onMessage(question(0, ""), 21000);
+  CHECK(!ui.asking());
+
+  // It comes before a message, and a timer that ends meanwhile waits for it.
+  ui.onMessage(screenOff(5), 30000);
+  ui.onMessage(timer(3), 30000);
+  ui.onMessage(notification("Viber", "Luka", "Hej"), 30000);
+  ui.onMessage(question(10, "Luka Rakić?"), 30000);
+  play(ui, a, 30000, 39000);
+  CHECK(ui.asking() && ui.screenOn(39000));
+  ui.onMessage(question(0, ""), 39000);
+  play(ui, a, 39000, 46500);
+  CHECK(ui.screenOn(46500));
+  play(ui, a, 46500, 53000);
+  CHECK(!ui.screenOn(53000));
+  ui.onMessage(question(10, "Luka Rakić?"), 54000);
+  ui.setConnected(false, 55000);
+  CHECK(!ui.asking());
+}
+
+static void taps() {
+  Canvas clock, a;
+  Ui ui = connected();
+  play(ui, clock, 0, 500);
+  CHECK(!ui.tap(500));  // the phone knows what comes after the clock
+  ui.onMessage(screenOff(10), 1000);
+  CHECK(!ui.screenOn(12000));
+  CHECK(ui.tap(12000) && ui.screenOn(12000) && !ui.screenOn(23000));
+  for (const Bytes& message : {notification("Viber", "Luka", "Hej"), timer(0)}) {
+    ui.onMessage(message, 30000);
+    if (message[0] == 0x14) ui.onMessage(timer(1), 28000);
+    play(ui, a, 30000, 30500);
+    CHECK(!same(a, clock));
+    CHECK(ui.tap(30500));
+    play(ui, a, 30500, 31000);
+    CHECK(same(a, clock));
+  }
+  ui.onMessage(question(10, "Luka Rakić?"), 32000);
+  CHECK(!ui.tap(32000) && ui.asking());
+  ui.setPasskey(123456, 33000);
+  CHECK(ui.tap(33000) && !ui.asking());
+}
+
+static void worn() {
+  Canvas c;
+  Ui ui = connected();
+  ui.setWorn(false, 0);
+  ui.onMessage(notification("Viber", "Luka", "Hej"), 1000);
+  CHECK(!ui.screenOn(1000) && !ui.render(c, 1000));
+  ui.setPasskey(123456, 2000);
+  CHECK(ui.screenOn(2000));  // while somebody pairs them on a table
+  ui.setPasskey(-1, 3000);
+  CHECK(!ui.screenOn(3000));
+  ui.onMessage(screenOff(10), 3000);
+  play(ui, c, 3000, 60000);
+  ui.setWorn(true, 60000);
+  CHECK(ui.screenOn(60000) && !ui.screenOn(71000));
+}
+
+static void looks() {
+  Canvas clock, a, b;
+  Ui ui = connected();
+  play(ui, clock, 0, 500);
+  ui.setLook(LookStep::Straight, 0.5f, 1000);
+  play(ui, a, 1000, 1500);
+  CHECK(!ui.render(a, 1500));
+  ui.setLook(LookStep::Straight, 0.505f, 1500);
+  CHECK(!ui.render(a, 1500));  // too little to see
+  ui.setLook(LookStep::Up, 0.5f, 1600);
+  play(ui, b, 1600, 2100);
+  CHECK(!same(a, b) && !same(b, clock));
+  ui.setLook(LookStep::Known, 0, 3000);
+  play(ui, a, 3000, 5000);
+  CHECK(!same(a, b) && !same(a, clock));
+  play(ui, a, 5000, 6000);
+  CHECK(same(a, clock));
+}
+
+static void steps() {
+  Canvas clock, a, b;
+  const auto draw = [](Canvas& c, uint32_t steps) {
+    Ui ui = connected();
+    ui.onMessage(Writer(Type::StepsToday).u32(steps).bytes(), 0);
+    play(ui, c, 0, 400);
+  };
+  draw(clock, 0), draw(a, 6240), draw(b, 123456);
+  CHECK(!same(a, clock) && !same(a, b));
+  // They keep away from the time, and the rest stays where it is.
+  for (int x = 0; x < kWidth; ++x) {
+    for (int y = 17; y < 22; ++y) CHECK(!b.pixel(x, y));
+    for (int y = 60; y < kHeight; ++y) CHECK(b.pixel(x, y) == clock.pixel(x, y));
+  }
+  // Nothing turns the screen on because somebody walks.
+  Ui ui = connected();
+  ui.onMessage(screenOff(10), 0);
+  play(ui, a, 0, 11000);
+  ui.onMessage(Writer(Type::StepsToday).u32(10).bytes(), 11000);
+  CHECK(!ui.screenOn(11000));
+}
+
+// The screen does not go off while the assistant listens or thinks, or in the middle of a long answer.
+static void longAnswer() {
+  Ui busy = connected();
+  busy.onMessage(screenOff(5), 0);
+  busy.listen(true, 0);
+  CHECK(busy.screenOn(20000));
+  busy.onMessage(assistant(AssistantState::Thinking), 20000);
+  CHECK(busy.screenOn(60000));
+  busy.onMessage(assistant(AssistantState::Append, "Da."), 60000);
+  busy.onMessage(assistant(AssistantState::Done), 60000);
+  CHECK(busy.screenOn(64000) && !busy.screenOn(66000));
+
+  Canvas c;
+  Ui ui = connected();
+  ui.onMessage(screenOff(5), 0);
+  std::string words;
+  for (int i = 0; i < 60; ++i) words += "reka ";
+  ui.onMessage(assistant(AssistantState::Append, words), 0);
+  ui.onMessage(mode(Mode::Assistant), 0);
+  ui.onMessage(assistant(AssistantState::Append, words), 0);
+  uint32_t now = 0;
+  while (ui.screenOn(now)) ui.render(c, now), now += 33;
+  bool end = false;
+  for (int y = kHeight - 4; y < kHeight; ++y) end |= c.pixel(kWidth - 1, y) != 0 && c.pixel(kWidth - 1, 0) != c.pixel(kWidth - 1, y);
+  CHECK(now > 15000 && end);
+}
+
+// Broken input must never crash or draw outside the canvas.
 static void noise() {
   Canvas c;
   Ui ui = connected();
   uint32_t seed = 1, now = 0;
   const auto next = [&] { return seed = seed * 1664525u + 1013904223u, seed >> 16; };
-  static const uint8_t kTypes[] = {0x02, 0x03, 0x04, 0x10, 0x11, 0x12, 0x13, 0x14};
+  static const uint8_t kTypes[] = {0x02, 0x03, 0x04, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16};
   for (int i = 0; i < 20000; ++i) {
-    Bytes message{kTypes[next() % 8]};
+    Bytes message{kTypes[next() % sizeof kTypes]};
     for (uint32_t n = next() % (i % 10 ? 40 : 1000); n > 0; --n) message.push_back(next() % 3 ? next() % 8 : next());
     ui.onMessage(message, now);
+    if (next() % 9 == 0) ui.tap(now);
+    if (next() % 9 == 0 && ui.asking()) ui.answer(next() % 2, now);
     now += next() % 700;
     ui.render(c, now);
   }
@@ -333,6 +492,15 @@ static void stills(const std::string& path) {
   ui.onMessage(caption(1, 1, "Vidimo se za pet minuta kod fontane."), 0);
   r.still(ui, 47000);
   ui = connected(), ui.onMessage(serbian(), 0);
+  ui.onMessage(question(10, "Pozvati Luku Rakića?"), 0);
+  r.still(ui, 4000);
+  ui = connected(), ui.onMessage(serbian(), 0);
+  ui.setLook(LookStep::Up, 0.6f, 0);
+  r.still(ui);
+  ui = connected(), ui.onMessage(serbian(), 0);
+  ui.onMessage(Writer(Type::StepsToday).u32(6240).bytes(), 0);
+  r.still(ui);
+  ui = connected(), ui.onMessage(serbian(), 0);
   ui.setUpdate(42, 0);
   r.still(ui);
   ui = connected(), ui.onMessage(serbian(), 0);
@@ -380,6 +548,12 @@ int main(int argc, char** argv) {
   behaviour();
   wakeWord();
   newProgram();
+  questions();
+  taps();
+  worn();
+  looks();
+  steps();
+  longAnswer();
   noise();
   if (argc > 1) stills(argv[1]), movie(argv[1]);
   std::puts(failures ? "FAILED" : "OK");

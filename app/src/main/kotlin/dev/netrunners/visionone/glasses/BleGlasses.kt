@@ -68,7 +68,7 @@ class BleGlasses(
     private val inbox = SoundInbox()
     private var job: Job? = null
 
-    override val wakes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override val events = MutableSharedFlow<GlassesMessage>(extraBufferCapacity = 16)
     override fun sound() = inbox.sound()
 
     override fun start() {
@@ -111,6 +111,8 @@ class BleGlasses(
     override fun update(program: ByteArray) {
         if (state.value is LinkState.Connected) programs.trySend(program)
     }
+
+    private fun connected(change: LinkState.Connected.() -> LinkState) = state.update { if (it is LinkState.Connected) it.change() else it }
 
     private suspend fun waitForBluetooth() {
         if (adapter!!.isEnabled) return
@@ -173,11 +175,14 @@ class BleGlasses(
                 for (frame in gatt.frames) {
                     when (val message = assembler.feed(frame)?.let(GlassesMessage::decode)) {
                         is GlassesMessage.Info -> state.value = LinkState.Connected(message)
-                        is GlassesMessage.Status -> state.update { if (it is LinkState.Connected) it.copy(status = message) else it }
+                        is GlassesMessage.Status -> connected { copy(status = message) }
+                        is GlassesMessage.Worn -> connected { copy(worn = message.on) }
+                        is GlassesMessage.Look -> connected { copy(look = message) }
                         GlassesMessage.Wake -> {
                             inbox.open()
-                            wakes.tryEmit(Unit)
+                            events.tryEmit(message)
                         }
+                        is GlassesMessage.Gesture, is GlassesMessage.Steps -> events.tryEmit(message)
                         is GlassesMessage.UpdateStatus -> confirmations.send(message)
                         null -> Unit
                     }

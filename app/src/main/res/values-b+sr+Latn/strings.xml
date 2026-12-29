@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="channel_link">Veza sa naočarama</string>
     <string name="link_off">Nije povezano</string>
     <string name="link_bluetooth_off">Bluetooth je isključen</string>
@@ -7,6 +7,7 @@
     <string name="link_pairing">Unesi kod sa naočara</string>
     <string name="link_pair_again">Ukloni Vision One u Bluetooth podešavanjima, pa poveži ponovo</string>
     <string name="link_connected">Povezano</string>
+    <string name="link_taken_off">Naočare su skinute</string>
     <string name="link_updating">Ažuriram naočare…</string>
     <string name="pair_again">Upari ponovo</string>
     <string name="connect">Poveži</string>
@@ -29,6 +30,30 @@
     <string name="glasses_microphone_hint">Radi i dok je telefon u džepu</string>
     <string name="while_locked">Komande dok je telefon zaključan</string>
     <string name="while_locked_hint">Za alarme i otvaranje aplikacija. Android jednom pita da li naočare pripadaju ovoj aplikaciji.</string>
+    <string name="gestures">Pokreti</string>
+    <string name="double_tap">Dupli dodir</string>
+    <string name="double_tap_hint">Kucni dvaput po naočarima za sledeći ekran, ili da skloniš poruku.</string>
+    <string name="look_up">Pogled nagore pali ekran</string>
+    <string name="look_up_hint">Posle se gasi sam.</string>
+    <string name="look_up_unknown">Naočare prvo treba da vide kako gledaš gore. Traje nekoliko sekundi.</string>
+    <string name="look_up_straight">Stavi naočare i gledaj pravo</string>
+    <string name="look_up_now">Sada pogledaj gore</string>
+    <string name="look_up_failed">Nije uspelo. Probaj ponovo.</string>
+    <string name="look_up_learn">Podesi</string>
+    <string name="look_up_again">Podesi ponovo</string>
+    <string name="nod">Odgovori glavom</string>
+    <string name="nod_hint">Klimni za da i odmahni za ne, na primer kad te neko zove.</string>
+    <string name="taken_off">Ugasi kad se skinu</string>
+    <string name="taken_off_hint">Ekran i mikrofon miruju dok naočare leže na stolu.</string>
+    <string name="count_steps">Broj koraka</string>
+    <string name="count_steps_hint">Vidi se na satu i u aplikaciji.</string>
+    <!-- The number stands in front of it, in large digits. -->
+    <plurals name="steps_today" tools:ignore="ImpliedQuantity">
+        <item quantity="one">korak danas</item>
+        <item quantity="few">koraka danas</item>
+        <item quantity="other">koraka danas</item>
+    </plurals>
+    <string name="is_calling">%s zove</string>
     <string name="new_program">Stigla je nova verzija za naočare</string>
     <string name="update">Ažuriraj</string>
 
@@ -115,6 +140,7 @@
     <string name="reply_when_reminder">Kada da te podsetim?</string>
     <string name="reply_reminder">Podsetnik je postavljen: %s.</string>
     <string name="reply_call">Zovem: %s.</string>
+    <string name="reply_no_call">Poziv je otkazan: %s.</string>
     <string name="reply_message">Poruka čeka na telefonu, samo je pošalji: %s.</string>
     <string name="reply_which">Koga tačno?</string>
     <string name="reply_no_contact">U kontaktima ne nalazim „%s“.</string>
@@ -126,6 +152,12 @@
     <string name="reply_no_app_for_this">Nijedna aplikacija na telefonu ne može ovo da uradi.</string>
     <string name="reply_open_app">Prvo otvori aplikaciju na telefonu, pa pitaj ponovo.</string>
     <string name="reply_show">Važi.</string>
+    <plurals name="reply_steps">
+        <item quantity="one">Danas: %s korak.</item>
+        <item quantity="few">Danas: %s koraka.</item>
+        <item quantity="other">Danas: %s koraka.</item>
+    </plurals>
+    <string name="reply_no_steps">Naočare još ne broje korake.</string>
     <string name="reply_no_internet">Nema interneta.</string>
     <string name="reply_no_place">Ne znam mesto „%s“.</string>
     <string name="reply_no_forecast">Prognozu imam samo za sedam dana unapred.</string>

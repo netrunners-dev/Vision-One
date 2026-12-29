@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Debug builds on the emulator, which has no glasses and cannot run the AI models, use stand-ins with fixed answers. */
@@ -101,11 +102,15 @@ private var demoWords: String? = null
  * To try the wake word, say something to the glasses of the demo:
  * `adb shell am broadcast -a dev.netrunners.visionone.SAY -p dev.netrunners.visionone --es words "'Probudi me u 7'"`.
  * With `--ez old true` they have an older program instead, which the app can replace.
+ *
+ * With `-a dev.netrunners.visionone.MOVE` it is `--es head tap`, `yes`, `no`, `off` or `on`, and `--ei steps 1200` walks that far.
  */
 private class DemoGlasses(private val context: Context, private val scope: CoroutineScope) : Glasses {
     override val state = MutableStateFlow<LinkState>(LinkState.Off)
-    override val wakes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override val events = MutableSharedFlow<GlassesMessage>(extraBufferCapacity = 1)
     private var link: Job? = null
+    private var lesson: Job? = null
+    private var walked = 0L
     private val build = Program.forBoard(2, context.assets)?.build ?: 0
 
     init {
@@ -114,7 +119,34 @@ private class DemoGlasses(private val context: Context, private val scope: Corou
                 if (state.value !is LinkState.Connected) return@collect
                 if (it.getBooleanExtra("old", false)) return@collect connect(build = 1)
                 demoWords = it.getStringExtra("words")
-                wakes.emit(Unit)
+                events.emit(GlassesMessage.Wake)
+            }
+        }
+        scope.launch {
+            context.broadcasts(IntentFilter("dev.netrunners.visionone.MOVE")).collect {
+                when (it.getStringExtra("head")) {
+                    "tap" -> events.emit(GlassesMessage.Gesture.DoubleTap)
+                    "yes" -> events.emit(GlassesMessage.Gesture.Yes)
+                    "no" -> events.emit(GlassesMessage.Gesture.No)
+                    "off" -> connected { copy(worn = false) }
+                    "on" -> connected { copy(worn = true) }
+                }
+                walked += it.getIntExtra("steps", 0)
+                events.emit(GlassesMessage.Steps(1, walked))
+            }
+        }
+    }
+
+    private fun connected(change: LinkState.Connected.() -> LinkState) = state.update { if (it is LinkState.Connected) it.change() else it }
+
+    /** They learn how to look up from somebody who does it. */
+    private fun learn(on: Boolean) {
+        lesson?.cancel()
+        if (!on) return connected { copy(look = GlassesMessage.Look.Failed) }
+        lesson = scope.launch {
+            for (step in listOf(GlassesMessage.Look.Straight, GlassesMessage.Look.Up, GlassesMessage.Look.Known)) {
+                connected { copy(look = step) }
+                delay(3000)
             }
         }
     }
@@ -129,7 +161,7 @@ private class DemoGlasses(private val context: Context, private val scope: Corou
         link?.cancel()
         link = scope.launch {
             delay(1500)
-            val info = GlassesMessage.Info(1, 2, 160, 80, 0b10111, "2.0.0-dev", build, listOf("Jarvis", "Computer", "Hi, ESP"))
+            val info = GlassesMessage.Info(1, 2, 160, 80, 0b11111, "2.0.0-dev", build, listOf("Hey, Vision", "Jarvis", "Computer", "Hi, ESP"))
             state.value = LinkState.Connected(info, GlassesMessage.Status(76, 3912))
         }
     }
@@ -140,7 +172,10 @@ private class DemoGlasses(private val context: Context, private val scope: Corou
     }
 
     override suspend fun forget() = stop()
-    override fun send(message: PhoneMessage) = Unit
+    override fun send(message: PhoneMessage) {
+        if (message is PhoneMessage.LearnLook) learn(message.on)
+    }
+
     override fun sound() = emptyFlow<ByteArray>()
 
     override fun update(program: ByteArray) {

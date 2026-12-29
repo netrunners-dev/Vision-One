@@ -57,6 +57,8 @@ import dev.netrunners.visionone.glasses.LinkState
 import dev.netrunners.visionone.phone.appName
 import dev.netrunners.visionone.phone.homeCity
 import dev.netrunners.visionone.protocol.GlassesMessage
+import dev.netrunners.visionone.protocol.GlassesMessage.Look
+import dev.netrunners.visionone.protocol.PhoneMessage
 import kotlinx.coroutines.launch
 
 @Composable
@@ -66,6 +68,7 @@ fun SettingsPage(graph: Graph) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val allowed = notificationAccess()
+    val info = (link as? LinkState.Connected)?.info
     fun update(change: (Settings) -> Settings) {
         scope.launch { graph.settings.update(change) }
     }
@@ -85,7 +88,7 @@ fun SettingsPage(graph: Graph) {
             Row(Modifier.selectableGroup(), Arrangement.spacedBy(6.dp)) {
                 for (seconds in listOf(0, 10, 30, 60)) {
                     val name = if (seconds == 0) stringResource(R.string.never) else stringResource(R.string.seconds, seconds)
-                    Choice(name, settings.screenOffSeconds == seconds, Modifier.weight(1f)) { update { it.copy(screenOffSeconds = seconds) } }
+                    Choice(name, settings.screenOff(info) == seconds, Modifier.weight(1f)) { update { it.copy(screenOffSeconds = seconds) } }
                 }
             }
             SwitchRow(stringResource(R.string.mirror), settings.mirror, stringResource(R.string.mirror_hint)) { on -> update { it.copy(mirror = on) } }
@@ -104,7 +107,8 @@ fun SettingsPage(graph: Graph) {
         } else {
             AccessTile()
         }
-        (link as? LinkState.Connected)?.info?.takeIf { it.hasMicrophone }?.let { GlassesMicrophone(graph, it, settings, ::update) }
+        if (info?.hasMicrophone == true) GlassesMicrophone(graph, info, settings, ::update)
+        (link as? LinkState.Connected)?.takeIf { it.info.hasMotion }?.let { Gestures(graph, it.look, settings, ::update) }
         Section(stringResource(R.string.mode_assistant)) {
             SwitchRow(stringResource(R.string.internet), settings.internet, stringResource(R.string.internet_hint)) { on -> update { it.copy(internet = on) } }
             if (!settings.internet) return@Section
@@ -122,7 +126,7 @@ fun SettingsPage(graph: Graph) {
         }
         Section(stringResource(R.string.about)) {
             Fact(stringResource(R.string.app_version), appVersion())
-            Fact(stringResource(R.string.firmware_version), (link as? LinkState.Connected)?.info?.firmware ?: "–")
+            Fact(stringResource(R.string.firmware_version), info?.firmware ?: "–")
             if (link != LinkState.Off) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 BlockButton(stringResource(R.string.disconnect), Modifier.weight(1f), Black) { GlassesService.disconnect(context) }
                 BlockButton(stringResource(R.string.forget), Modifier.weight(1f)) { scope.launch { graph.glasses.forget() } }
@@ -147,6 +151,35 @@ private fun GlassesMicrophone(graph: Graph, info: GlassesMessage.Info, settings:
         update { it.copy(glassesMicrophone = on) }
     }
     WhileLocked(graph, settings.address)
+}
+
+/** For glasses with a motion sensor. */
+@Composable
+private fun Gestures(graph: Graph, look: Look, settings: Settings, update: ((Settings) -> Settings) -> Unit) = Section(stringResource(R.string.gestures)) {
+    SwitchRow(stringResource(R.string.double_tap), settings.doubleTap, stringResource(R.string.double_tap_hint)) { on -> update { it.copy(doubleTap = on) } }
+    LookUp(look, settings.lookUp, { on -> update { it.copy(lookUp = on) } }) { on -> graph.glasses.send(PhoneMessage.LearnLook(on)) }
+    SwitchRow(stringResource(R.string.nod), settings.nod, stringResource(R.string.nod_hint)) { on -> update { it.copy(nod = on) } }
+    SwitchRow(stringResource(R.string.taken_off), settings.takenOff, stringResource(R.string.taken_off_hint)) { on -> update { it.copy(takenOff = on) } }
+    SwitchRow(stringResource(R.string.count_steps), settings.steps, stringResource(R.string.count_steps_hint)) { on -> update { it.copy(steps = on) } }
+}
+
+/** The glasses have to see once how the wearer looks up, and show the same instructions. */
+@Composable
+private fun LookUp(look: Look, on: Boolean, onChange: (Boolean) -> Unit, learn: (Boolean) -> Unit) {
+    val learning = look == Look.Straight || look == Look.Up
+    val hint = when (look) {
+        Look.Unknown -> R.string.look_up_unknown
+        Look.Straight -> R.string.look_up_straight
+        Look.Up -> R.string.look_up_now
+        Look.Known -> R.string.look_up_hint
+        Look.Failed -> R.string.look_up_failed
+    }
+    SwitchRow(stringResource(R.string.look_up), on, stringResource(hint)) {
+        onChange(it)
+        if (it && look != Look.Known) learn(true) else if (!it && learning) learn(false)
+    }
+    val label = if (learning) R.string.cancel else if (look == Look.Known) R.string.look_up_again else R.string.look_up_learn
+    if (on) BlockButton(stringResource(label), color = Black) { learn(!learning) }
 }
 
 /** One question from Android, once. Without it the assistant cannot set alarms or open apps while the phone is locked. */

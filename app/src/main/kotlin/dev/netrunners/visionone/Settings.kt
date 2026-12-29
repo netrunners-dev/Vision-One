@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.netrunners.visionone.ai.Language
+import dev.netrunners.visionone.protocol.GlassesMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,8 +22,8 @@ import kotlinx.coroutines.flow.stateIn
 data class Settings(
     val address: String? = null,
     val brightness: Int = 80,
-    /** 0 keeps the screen on. */
-    val screenOffSeconds: Int = 0,
+    /** 0 keeps the screen on. Until the user chooses, it depends on the glasses, see [screenOff]. */
+    val screenOffSeconds: Int? = null,
     val mirror: Boolean = false,
     val rotated: Boolean = false,
     val notifications: Boolean = true,
@@ -47,7 +48,16 @@ data class Settings(
     val wakeWord: String? = null,
     /** Whether to listen through the glasses when they have a microphone. */
     val glassesMicrophone: Boolean = true,
+    /** What the motion sensor of the glasses is for. They have to learn first how the user looks up. */
+    val doubleTap: Boolean = true,
+    val lookUp: Boolean = false,
+    val nod: Boolean = true,
+    val takenOff: Boolean = true,
+    val steps: Boolean = true,
 ) {
+    /** Glasses that feel a tap or a look up can always be turned on again. The screen of others stays on. */
+    fun screenOff(info: GlassesMessage.Info?) = screenOffSeconds ?: if (info?.hasMotion == true) 10 else 0
+
     companion object {
         const val NO_WAKE_WORD = ""
     }
@@ -79,7 +89,7 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
         Settings(
             address = p[ADDRESS],
             brightness = p[BRIGHTNESS] ?: default.brightness,
-            screenOffSeconds = p[SCREEN_OFF] ?: default.screenOffSeconds,
+            screenOffSeconds = p[SCREEN_OFF],
             mirror = p[MIRROR] ?: default.mirror,
             rotated = p[ROTATED] ?: default.rotated,
             notifications = p[NOTIFICATIONS] ?: default.notifications,
@@ -96,6 +106,11 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
             searchKey = p[SEARCH_KEY] ?: default.searchKey,
             wakeWord = p[WAKE_WORD],
             glassesMicrophone = p[GLASSES_MICROPHONE] ?: default.glassesMicrophone,
+            doubleTap = p[DOUBLE_TAP] ?: default.doubleTap,
+            lookUp = p[LOOK_UP] ?: default.lookUp,
+            nod = p[NOD] ?: default.nod,
+            takenOff = p[TAKEN_OFF] ?: default.takenOff,
+            steps = p[STEPS] ?: default.steps,
         )
     }
 
@@ -120,12 +135,17 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
         set(SEARCH_KEY, s.searchKey)
         set(WAKE_WORD, s.wakeWord)
         set(GLASSES_MICROPHONE, s.glassesMicrophone)
+        set(DOUBLE_TAP, s.doubleTap)
+        set(LOOK_UP, s.lookUp)
+        set(NOD, s.nod)
+        set(TAKEN_OFF, s.takenOff)
+        set(STEPS, s.steps)
     }
 
     private companion object {
         val ADDRESS = stringPreferencesKey("address")
         val BRIGHTNESS = intPreferencesKey("brightness")
-        val SCREEN_OFF = intPreferencesKey("screen_off")
+        val SCREEN_OFF = intPreferencesKey("screen_off_after")
         val MIRROR = booleanPreferencesKey("mirror")
         val ROTATED = booleanPreferencesKey("rotated")
         val NOTIFICATIONS = booleanPreferencesKey("notifications")
@@ -142,6 +162,11 @@ class SettingsStore(private val store: DataStore<Preferences>, scope: CoroutineS
         val SEARCH_KEY = stringPreferencesKey("search_key")
         val WAKE_WORD = stringPreferencesKey("wake_word")
         val GLASSES_MICROPHONE = booleanPreferencesKey("glasses_microphone")
+        val DOUBLE_TAP = booleanPreferencesKey("double_tap")
+        val LOOK_UP = booleanPreferencesKey("look_up")
+        val NOD = booleanPreferencesKey("nod")
+        val TAKEN_OFF = booleanPreferencesKey("taken_off")
+        val STEPS = booleanPreferencesKey("steps")
     }
 }
 

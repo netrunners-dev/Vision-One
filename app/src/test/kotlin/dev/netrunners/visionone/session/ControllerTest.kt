@@ -14,6 +14,7 @@ import dev.netrunners.visionone.glasses.Glasses
 import dev.netrunners.visionone.glasses.LinkState
 import dev.netrunners.visionone.protocol.AssistantState
 import dev.netrunners.visionone.protocol.GlassesMessage
+import dev.netrunners.visionone.protocol.GlassesMessage.Gesture
 import dev.netrunners.visionone.protocol.Mode
 import dev.netrunners.visionone.protocol.PhoneMessage
 import dev.netrunners.visionone.protocol.PhoneMessage.Caption
@@ -22,7 +23,9 @@ import dev.netrunners.visionone.web.Web
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.io.File
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -60,7 +63,7 @@ class ControllerTest {
         override fun send(message: PhoneMessage) {
             if (state.value is LinkState.Connected) sent += message
         }
-        override val wakes = MutableSharedFlow<Unit>()
+        override val events = MutableSharedFlow<GlassesMessage>()
         override fun sound() = flowOf(byteArrayOf(1))
         override fun update(program: ByteArray) = Unit
     }
@@ -95,13 +98,14 @@ class ControllerTest {
     private val commands = mutableListOf<Command>()
     private val phone = Phone { command, _ ->
         commands += command
-        if (command is Command.Call) Reply("Koga?", choices = listOf(Choice("Luka Rakić", Command.Call("Luka Rakić")))) else Reply("Važi.")
+        if (command == Command.Call("Luku")) Reply("Koga?", choices = listOf("Luka Primerić", "Luka Rakić").map { Choice(it, Command.Call(it)) }) else Reply("Važi.")
     }
     private val web = Web { _, _, _ -> """{"query":{"pages":[{"index":1,"title":"Niš","extract":"A city.","fullurl":"https://nis"}]}}""" }
     private val glasses = FakeGlasses()
     private val engine = FakeEngine()
     private val connected = LinkState.Connected(GlassesMessage.Info(1, 1, 160, 80, 3, "2.0.0"))
     private val listening = LinkState.Connected(GlassesMessage.Info(1, 2, 160, 80, 0b10111, "2.1.0", 1, listOf("Jarvis", "Computer")))
+    private val moving = LinkState.Connected(GlassesMessage.Info(1, 2, 160, 80, 0b11111, "2.2.0", 2, listOf("Hey, Vision")))
     private lateinit var settings: SettingsStore
     private val time = PhoneMessage.Time(1000, 60, true)
     private var serbian = true
@@ -109,8 +113,9 @@ class ControllerTest {
     private fun test(block: suspend TestScope.(Controller) -> Unit) = runTest {
         val store = PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "s.preferences_pb") }
         settings = SettingsStore(store, backgroundScope)
+        val steps = Steps(PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "steps.preferences_pb") }, backgroundScope)
         val controller = Controller(
-            backgroundScope, glasses, engine, settings, phone, web, { emptyFlow() }, {}, { time }, { serbian }, testScheduler.timeSource, { LocalDateTime.of(2026, 12, 29, 10, 15) },
+            backgroundScope, glasses, engine, settings, steps, phone, web, { emptyFlow() }, {}, { time }, { serbian }, testScheduler.timeSource, { LocalDateTime.of(2026, 12, 29, 10, 15) },
         )
         glasses.state.value = connected
         settle()
@@ -224,11 +229,146 @@ class ControllerTest {
     fun choicesRunTheCommandThatWasPicked() = test { controller ->
         controller.ask("Pozovi Luku")
         settle()
-        val choice = controller.assistant.chat.value.messages.last().choices.single()
+        val choice = controller.assistant.chat.value.messages.last().choices.last()
         controller.choose(choice)
         settle()
         assertEquals(listOf(Command.Call("Luku"), Command.Call("Luka Rakić")), commands)
         assertEquals("Luka Rakić", controller.assistant.chat.value.messages[2].text)
+    }
+
+    private fun question() = glasses.sent.filterIsInstance<PhoneMessage.Question>().lastOrNull()
+
+    @Test
+    fun theHeadPicksOneOfTheChoices() = test { controller ->
+        glasses.state.value = moving
+        controller.ask("Pozovi Luku")
+        settle()
+        assertEquals(PhoneMessage.Question(10, "Luka Primerić?"), question())
+        glasses.events.emit(Gesture.No)
+        settle()
+        assertEquals(PhoneMessage.Question(10, "Luka Rakić?"), question())
+        assertEquals(listOf(Command.Call("Luku")), commands)
+        glasses.events.emit(Gesture.Yes)
+        settle()
+        assertEquals(PhoneMessage.Question(0), question())
+        assertEquals(listOf(Command.Call("Luku"), Command.Call("Luka Rakić")), commands)
+        assertEquals("Važi.", controller.assistant.chat.value.messages.last().text)
+
+        // A double tap ends it, and so does a choice in the app.
+        controller.ask("Pozovi Luku")
+        settle()
+        glasses.events.emit(Gesture.DoubleTap)
+        settle()
+        assertEquals(PhoneMessage.Question(0), question())
+        assertEquals(3, commands.size)
+        controller.ask("Pozovi Luku")
+        settle()
+        controller.choose(Choice("Luka Rakić", Command.Call("Luka Rakić")))
+        settle()
+        assertEquals(PhoneMessage.Question(0), question())
+        assertEquals(Command.Call("Luka Rakić"), commands.last())
+        assertTrue(controller.assistant.hasAnswer)
+    }
+
+    @Test
+    fun questionsNeedSomebodyWhoCanNod() = test { controller ->
+        suspend fun ask() = controller.confirm("Luka Rakić?", 5.seconds)
+        assertNull(ask())
+        assertNull(question())
+        glasses.state.value = moving
+        val start = testScheduler.currentTime
+        assertNull(ask()) // nobody answers
+        assertEquals(5000, testScheduler.currentTime - start)
+        assertEquals(PhoneMessage.Question(0), question())
+
+        val asking = backgroundScope.async { ask() }
+        settle()
+        assertEquals(PhoneMessage.Question(5, "Luka Rakić?"), question())
+        glasses.state.value = moving.copy(worn = false)
+        settle()
+        assertTrue(asking.isCompleted)
+        glasses.sent.clear()
+        assertNull(ask())
+        glasses.state.value = moving
+        settings.update { it.copy(nod = false) }
+        settle()
+        assertNull(ask())
+        assertNull(question())
+    }
+
+    @Test
+    fun aDoubleTapLeadsToTheNextScreen() = test { controller ->
+        glasses.state.value = moving
+        engine.heard = flow { awaitCancellation() }
+        suspend fun tap(): Mode {
+            glasses.events.emit(Gesture.DoubleTap)
+            settle()
+            return (glasses.sent.last { it is PhoneMessage.SetMode } as PhoneMessage.SetMode).mode
+        }
+        assertEquals(Mode.Captions, tap())
+        assertEquals(Microphone.Glasses, controller.microphone.value)
+        assertEquals(Mode.Clock, tap())
+        assertNull(controller.microphone.value)
+        controller.setMusic(PhoneMessage.Music(true, 10, 200, "The Weeknd", "Blinding Lights"))
+        assertEquals(listOf(Mode.Music, Mode.Captions, Mode.Clock, Mode.Music), List(4) { tap() })
+
+        // It puts an answer away for good, and captions that it interrupted go on.
+        engine.answer = flowOf("Da.")
+        controller.ask("Radi li?")
+        settle()
+        assertEquals(Mode.Clock, tap())
+        controller.show(Mode.Music)
+        advanceTimeBy(60_000)
+        settle()
+        assertEquals(PhoneMessage.SetMode(Mode.Music), glasses.sent.last { it is PhoneMessage.SetMode })
+        controller.startCaptions()
+        settle()
+        engine.heard = flowOf(Heard.Final("Radi li?"), Heard.EndOfTurn)
+        glasses.events.emit(GlassesMessage.Wake)
+        settle()
+        engine.heard = flow { awaitCancellation() }
+        assertEquals(PhoneMessage.SetMode(Mode.Assistant), glasses.sent.last { it is PhoneMessage.SetMode })
+        assertEquals(Mode.Captions, tap())
+    }
+
+    @Test
+    fun glassesThatAreTakenOffStopListening() = test { controller ->
+        glasses.state.value = moving
+        engine.heard = flow { awaitCancellation() }
+        controller.startCaptions()
+        settle()
+        assertEquals(Microphone.Glasses, controller.microphone.value)
+        glasses.state.value = moving.copy(worn = false)
+        settle()
+        assertNull(controller.microphone.value)
+        // Captions from the phone can also be read there.
+        controller.startCaptions(Microphone.Phone)
+        glasses.state.value = moving
+        settle()
+        glasses.state.value = moving.copy(worn = false)
+        settle()
+        assertEquals(Microphone.Phone, controller.microphone.value)
+    }
+
+    @Test
+    fun stepsAreAddedUpAndShownOnTheClock() = test { controller ->
+        glasses.state.value = LinkState.Connecting
+        settle()
+        glasses.state.value = moving
+        settle()
+        assertTrue(PhoneMessage.Motion(doubleTap = true, lookUp = false, answers = true, takenOff = true) in glasses.sent)
+        assertTrue(PhoneMessage.Display(80, 10, mirror = false, rotated = false, serbian = true) in glasses.sent)
+        assertNull(controller.stepsToday.value)
+        glasses.events.emit(GlassesMessage.Steps(5, 1000))
+        settle()
+        glasses.events.emit(GlassesMessage.Steps(5, 1240))
+        settle()
+        assertEquals(PhoneMessage.StepsToday(240), glasses.sent.last())
+        assertEquals(240, controller.stepsToday.value)
+        settings.update { it.copy(steps = false) }
+        settle()
+        assertNull(controller.stepsToday.value)
+        assertEquals(PhoneMessage.StepsToday(0), glasses.sent.last { it is PhoneMessage.StepsToday })
     }
 
     @Test
@@ -286,7 +426,7 @@ class ControllerTest {
             emit("Da.")
         }
         glasses.sent.clear()
-        glasses.wakes.emit(Unit)
+        glasses.events.emit(GlassesMessage.Wake)
         settle()
         assertEquals(listOf(1), engine.sound.map { it[0].toInt() })
         assertTrue(PhoneMessage.Microphone(send = true, wake = true, word = 1) in glasses.sent)
@@ -319,7 +459,7 @@ class ControllerTest {
         controller.startCaptions()
         settle()
         engine.heard = flowOf(Heard.Final("Radi li?"), Heard.EndOfTurn)
-        glasses.wakes.emit(Unit)
+        glasses.events.emit(GlassesMessage.Wake)
         settle()
         engine.heard = flow { awaitCancellation() }
         assertEquals(Mode.Assistant, controller.mode.value)
@@ -330,7 +470,7 @@ class ControllerTest {
 
         // Not when they were stopped in between.
         engine.heard = flowOf(Heard.Final("Radi li?"), Heard.EndOfTurn)
-        glasses.wakes.emit(Unit)
+        glasses.events.emit(GlassesMessage.Wake)
         settle()
         controller.show(Mode.Clock)
         advanceTimeBy(60_000)

@@ -7,6 +7,7 @@ import dev.netrunners.visionone.protocol.Mode
 import dev.netrunners.visionone.protocol.PhoneMessage
 import dev.netrunners.visionone.protocol.PhoneMessage.Assistant
 import dev.netrunners.visionone.protocol.PhoneMessage.Caption
+import dev.netrunners.visionone.protocol.PhoneMessage.Question
 import dev.netrunners.visionone.protocol.PhoneMessage.SetMode
 import dev.netrunners.visionone.protocol.PhoneMessage.Time
 import org.junit.Assert.assertEquals
@@ -39,6 +40,11 @@ class OutboxTest {
         val joined = sent(*pieces.toTypedArray()).map { it as Assistant }
         assertTrue(joined.size > 1 && joined.all { it.encode().size <= 1024 })
         assertEquals(5000, joined.sumOf { it.text.length })
+    }
+
+    @Test
+    fun onlyTheLastQuestionIsSent() {
+        assertEquals(listOf(Question(10, "Luka Rakić?")), sent(Question(10, "Luka Primerić?"), Question(0), Question(10, "Luka Rakić?")))
     }
 
     @Test

@@ -144,7 +144,7 @@ bool poll(Event& event) {
 
 bool send(const std::vector<uint8_t>& message) {
   const uint16_t handle = connection;
-  if (handle == BLE_HS_CONN_HANDLE_NONE) return false;
+  if (handle == BLE_HS_CONN_HANDLE_NONE || !trusted) return false;
   return framer.send(message, payload(handle), [&](const uint8_t* data, size_t size) { return notify(tx, data, size, handle, 20); });
 }
 

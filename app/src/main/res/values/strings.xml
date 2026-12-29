@@ -9,6 +9,7 @@
     <string name="link_pairing">Enter the code from the glasses</string>
     <string name="link_pair_again">Remove Vision One in the Bluetooth settings, then connect again</string>
     <string name="link_connected">Connected</string>
+    <string name="link_taken_off">The glasses are taken off</string>
     <string name="link_updating">Updating the glasses…</string>
     <string name="pair_again">Pair again</string>
     <string name="connect">Connect</string>
@@ -31,6 +32,28 @@
     <string name="glasses_microphone_hint">Also works while the phone is in a pocket</string>
     <string name="while_locked">Commands while the phone is locked</string>
     <string name="while_locked_hint">For alarms and for opening apps. Android asks once whether the glasses belong to this app.</string>
+    <string name="gestures">Gestures</string>
+    <string name="double_tap">Double tap</string>
+    <string name="double_tap_hint">Tap the glasses twice for the next screen, or to put a message away.</string>
+    <string name="look_up">Look up to turn on the screen</string>
+    <string name="look_up_hint">It turns off again by itself.</string>
+    <string name="look_up_unknown">The glasses first have to see how you look up. It takes a few seconds.</string>
+    <string name="look_up_straight">Put the glasses on and look straight ahead</string>
+    <string name="look_up_now">Now look up</string>
+    <string name="look_up_failed">That did not work. Try again.</string>
+    <string name="look_up_learn">Set up</string>
+    <string name="look_up_again">Set up again</string>
+    <string name="nod">Answer with your head</string>
+    <string name="nod_hint">Nod for yes and shake your head for no, for example when somebody calls.</string>
+    <string name="taken_off">Off when taken off</string>
+    <string name="taken_off_hint">The screen and the microphone rest while the glasses lie on a table.</string>
+    <string name="count_steps">Count steps</string>
+    <string name="count_steps_hint">They show on the clock and in the app.</string>
+    <plurals name="steps_today">
+        <item quantity="one">step today</item>
+        <item quantity="other">steps today</item>
+    </plurals>
+    <string name="is_calling">%s is calling</string>
     <string name="new_program">There is a new version for the glasses</string>
     <string name="update">Update</string>
 
@@ -120,6 +143,7 @@
     <string name="reply_when_reminder">When should I remind you?</string>
     <string name="reply_reminder">Reminder set: %s.</string>
     <string name="reply_call">Calling %s.</string>
+    <string name="reply_no_call">Not calling %s.</string>
     <string name="reply_message">The message is ready to send on the phone: %s.</string>
     <string name="reply_which">Which one?</string>
     <string name="reply_no_contact">I can’t find “%s” in the contacts.</string>
@@ -131,6 +155,11 @@
     <string name="reply_no_app_for_this">No app on the phone can do this.</string>
     <string name="reply_open_app">Open the app on the phone first, then ask again.</string>
     <string name="reply_show">OK.</string>
+    <plurals name="reply_steps">
+        <item quantity="one">%s step today.</item>
+        <item quantity="other">%s steps today.</item>
+    </plurals>
+    <string name="reply_no_steps">The glasses do not count steps yet.</string>
     <string name="reply_no_internet">There is no internet.</string>
     <string name="reply_no_place">I don’t know the place “%s”.</string>
     <string name="reply_no_forecast">The forecast only covers the next seven days.</string>

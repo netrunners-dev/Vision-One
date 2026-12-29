@@ -9,6 +9,7 @@ import dev.netrunners.visionone.ai.Turn
 import dev.netrunners.visionone.ai.toCyrillic
 import dev.netrunners.visionone.ai.toLatin
 import dev.netrunners.visionone.protocol.AssistantState
+import dev.netrunners.visionone.protocol.GlassesMessage.Gesture
 import dev.netrunners.visionone.protocol.Mode
 import dev.netrunners.visionone.protocol.PhoneMessage
 import dev.netrunners.visionone.web.Source
@@ -51,6 +52,7 @@ class Assistant(
     private val send: (PhoneMessage) -> Unit,
     private val startTimer: (TimerRequest) -> Unit,
     private val show: (Mode) -> Unit,
+    private val confirm: suspend (question: String, within: Duration) -> Gesture?,
     private val now: () -> LocalDateTime,
     private val log: (Throwable) -> Unit,
 ) {
@@ -151,6 +153,17 @@ class Assistant(
         if (command is Command.Show) return show(command.mode)
         send(PhoneMessage.Assistant(AssistantState.Append, text))
         send(PhoneMessage.Assistant(AssistantState.Done))
+        pick(reply.choices)?.let { run(it.command, it.label, language) }
+    }
+
+    /** Offers one after the other on the glasses. A nod takes it, a shake of the head leads to the next. */
+    private suspend fun pick(choices: List<Choice>): Choice? {
+        for (choice in choices) when (confirm("${choice.label}?", TO_ANSWER)) {
+            Gesture.Yes -> return choice
+            Gesture.No -> continue
+            else -> return null
+        }
+        return null
     }
 
     private fun add(message: Message) = _chat.update { it.copy(messages = it.messages + message, detail = "") }
@@ -187,6 +200,7 @@ class Assistant(
 
     private companion object {
         val MAX_LISTENING = 30.seconds
+        val TO_ANSWER = 10.seconds
         const val MAX_TURNS = 8
         const val MARKDOWN = "*#`"
     }

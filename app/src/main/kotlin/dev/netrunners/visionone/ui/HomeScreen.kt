@@ -62,8 +62,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,7 +84,10 @@ import dev.netrunners.visionone.phone.Reminder
 import dev.netrunners.visionone.protocol.Mode
 import dev.netrunners.visionone.session.MusicAction
 import dev.netrunners.visionone.session.RunningTimer
+import dev.netrunners.visionone.session.StepLog
 import dev.netrunners.visionone.session.TimerRequest
+import java.text.NumberFormat
+import java.time.LocalDate
 import kotlin.math.floor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -209,9 +214,11 @@ private fun Connection(graph: Graph) {
 @Composable
 private fun Mosaic(graph: Graph) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val reminders by graph.reminders.upcoming.collectAsStateWithLifecycle()
+    val steps by graph.controller.stepsToday.collectAsStateWithLifecycle()
     // Two tiles on top of each other need this much, and more when the text of the phone is large.
-    val least = with(LocalDensity.current) { 152.dp + 100.sp.toDp() }
-    val row = if (reminders.isEmpty()) ((maxHeight - Space.Gap * 2 - 40.dp) / 2).coerceIn(least, 290.dp) else least
+    val least = with(LocalDensity.current) { 132.dp + 100.sp.toDp() }
+    val more = steps != null || reminders.isNotEmpty()
+    val row = if (more) least else ((maxHeight - Space.Gap * 2 - 40.dp) / 2).coerceIn(least, 290.dp)
     val scroll = rememberScrollState()
     Column(
         Modifier
@@ -231,7 +238,8 @@ private fun Mosaic(graph: Graph) = BoxWithConstraints(Modifier.fillMaxSize()) {
                 TimerTile(graph, Modifier.weight(1f).fillMaxWidth())
             }
         }
-        AssistantTile(graph, Modifier.fillMaxWidth().heightIn(min = if (reminders.isEmpty()) row else 0.dp))
+        steps?.let { StepsTile(graph, it) }
+        AssistantTile(graph, Modifier.fillMaxWidth().heightIn(min = if (more) 0.dp else row), if (more) 2 else Int.MAX_VALUE)
         if (reminders.isNotEmpty()) RemindersTile(graph, reminders)
     }
 }
@@ -326,9 +334,23 @@ private fun Countdown(timer: RunningTimer, cancel: () -> Unit) {
     Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { BlockBar(left.toFloat() / timer.request.seconds) }
 }
 
+/** What the glasses counted today, and a column for each day of the week that ends today. */
+@Composable
+private fun StepsTile(graph: Graph, today: Int) = Tile(Modifier.fillMaxWidth(), padding = 12.dp) {
+    val log by graph.steps.log.collectAsStateWithLifecycle()
+    val week = LocalDate.now().let { day -> (StepLog.DAYS - 1 downTo 0).map { log.on(day.minusDays(it)) } }
+    val number = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(today)
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Glyph(R.drawable.ic_steps, null, Modifier.size(30.dp), Red)
+        Text(number, maxLines = 1, style = MaterialTheme.typography.titleLarge)
+        Hint(pluralStringResource(R.plurals.steps_today, today), Modifier.weight(1f), maxLines = 1)
+        BlockColumns(week, 4, Modifier.size(64.dp, 36.dp))
+    }
+}
+
 /** The robot, a microphone, and a few things to try. After a question, the last answer instead. */
 @Composable
-private fun AssistantTile(graph: Graph, modifier: Modifier) = Tile(modifier, White, onClick = { graph.controller.show(Mode.Assistant) }) {
+private fun AssistantTile(graph: Graph, modifier: Modifier, lines: Int) = Tile(modifier, White, onClick = { graph.controller.show(Mode.Assistant) }) {
     val controller = graph.controller
     val chat by controller.assistant.chat.collectAsStateWithLifecycle()
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
@@ -342,7 +364,7 @@ private fun AssistantTile(graph: Graph, modifier: Modifier) = Tile(modifier, Whi
     val answer = chat.messages.lastOrNull { !it.fromUser }
     if (answer != null) return@Tile Text(answer.text, overflow = TextOverflow.Ellipsis, maxLines = 4, style = MaterialTheme.typography.bodyLarge)
     val examples = localized(LocalContext.current, settings.spokenByUser).getStringArray(R.array.examples)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), maxLines = lines) {
         for (example in examples) {
             Text(
                 example,

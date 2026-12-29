@@ -38,7 +38,10 @@ class GlassesService : LifecycleService() {
             graph.controller.working.collect { if (it) awake.acquire(MAX_WORK_MS) else if (awake.isHeld) awake.release() }
         }
         lifecycleScope.launch {
-            val changes = IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED) }
+            val changes = IntentFilter(Intent.ACTION_TIME_CHANGED).apply {
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_DATE_CHANGED)
+            }
             broadcasts(changes).collect { graph.controller.sendTime() }
         }
     }
@@ -147,5 +150,5 @@ fun LinkState.label() = when (this) {
     LinkState.Pairing -> R.string.link_pairing
     LinkState.PairAgain -> R.string.link_pair_again
     is LinkState.Updating -> R.string.link_updating
-    is LinkState.Connected -> R.string.link_connected
+    is LinkState.Connected -> if (worn) R.string.link_connected else R.string.link_taken_off
 }

@@ -22,31 +22,27 @@ constexpr uint32_t kNoAnswerMs = 8000;   // the phone has this long to take over
 constexpr size_t kMaxSamples = 480;      // 30 ms, fills a packet at the usual size
 
 I2SClass i2s;
-const config::Mic* mic = nullptr;  // the one that was found
+bool found = false;
 TaskHandle_t task = nullptr;
 std::atomic<uint8_t> flags{0}, word{0};
 std::atomic<Event> event{Event::None};
-
-bool open() {
-  bool good;
-  if (mic->kind == config::Mic::Pdm) {
-    i2s.setPinsPdmRx(mic->clock, mic->data);
-    good = i2s.begin(I2S_MODE_PDM_RX, vo::kSoundRate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
-  } else {
-    i2s.setPins(mic->clock, mic->select, -1, mic->data);
-    good = i2s.begin(I2S_MODE_STD, vo::kSoundRate, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT) &&
-           i2s.configureRX(vo::kSoundRate, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO, I2S_RX_TRANSFORM_32_TO_16, I2S_STD_SLOT_LEFT);
-  }
-  gpio_set_pull_mode(static_cast<gpio_num_t>(mic->data), GPIO_PULLDOWN_ONLY);
-  return good;
-}
 
 bool read(std::vector<int16_t>& samples) {
   const size_t bytes = samples.size() * sizeof(int16_t);
   return i2s.readBytes(reinterpret_cast<char*>(samples.data()), bytes) == bytes;
 }
 
-// Digital microphones have an offset and are quiet.
+bool open() {
+  i2s.setPinsPdmRx(config::kMicClock, config::kMicData);
+  if (!i2s.begin(I2S_MODE_PDM_RX, vo::kSoundRate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO)) return false;
+  gpio_set_pull_mode(static_cast<gpio_num_t>(config::kMicData), GPIO_PULLDOWN_ONLY);
+  // The microphone needs a moment until it only hears what is there.
+  std::vector<int16_t> unsettled(vo::kSoundRate * 3 / 10);
+  read(unsettled);
+  return true;
+}
+
+// A digital microphone has an offset and is quiet.
 void clean(std::vector<int16_t>& samples) {
   static float before = 0, out = 0;
   for (int16_t& sample : samples) {
@@ -59,22 +55,10 @@ void clean(std::vector<int16_t>& samples) {
 // A real microphone always has some noise. A pin with nothing on it reads the same value all the time.
 bool isAlive() {
   std::vector<int16_t> samples(vo::kSoundRate / 10);
-  bool alive = false;
-  for (int i = 0; i < 3 && read(samples); ++i) {
-    const auto [low, high] = std::minmax_element(samples.begin(), samples.end());
-    alive = *low != *high;  // the last one counts, the first ones are unsettled
-  }
-  return alive;
-}
-
-const config::Mic* find() {
-  for (const config::Mic& each : config::kMics) {
-    mic = &each;
-    const bool good = open() && isAlive();
-    i2s.end();
-    if (good) return mic;
-  }
-  return nullptr;
+  const bool good = open() && read(samples);
+  i2s.end();
+  const auto [low, high] = std::minmax_element(samples.begin(), samples.end());
+  return good && *low != *high;
 }
 
 void run(void*) {
@@ -126,16 +110,16 @@ void run(void*) {
 }  // namespace
 
 void begin() {
-  if (!psramFound() || !(mic = find())) return;
+  if (!(found = isAlive())) return;
   xTaskCreatePinnedToCore(run, "voice", 8192, nullptr, 5, &task, 0);
 }
 
-bool available() { return mic; }
+bool available() { return found; }
 
-std::string wakeWords() { return mic ? wake::words() : ""; }
+std::string wakeWords() { return found ? wake::words() : ""; }
 
 void set(uint8_t newFlags, uint8_t newWord) {
-  if (!mic) return;
+  if (!found) return;
   word = newWord;
   flags = newFlags;
   xTaskNotifyGive(task);

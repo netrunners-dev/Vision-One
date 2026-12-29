@@ -18,11 +18,14 @@ The phone does the thinking. Speech, translation and answers run on the phone it
 
 - **Captions**: shows what people around you say, with translation between English and Serbian
 - **Assistant**: answers questions by voice or text, and looks up facts and the weather on the internet
-- **Hands-free**: say "Jarvis" to the glasses and ask, while the phone stays in the pocket
+- **Hands-free**: say "Hey, Vision" and ask, while the phone stays in the pocket
 - **Phone commands**: alarms, reminders, calls, messages, music and apps, for example "Remind me tomorrow at 9 to buy bread"
 - **Notifications**: messages from the phone, with a switch for every app
 - **Music**: title, artist and progress from any player
 - **Clock and timers**: also by voice, for example "Timer for 5 minutes"
+- **Gestures**: a double tap on the glasses shows the next screen, a look up turns the screen on, and a nod or a shake of the head answers a call.
+  The screen and the microphone turn off when the glasses are taken off
+- **Steps**: counted by the glasses, shown on the clock and in the app
 
 ![What the glasses show](docs/images/glasses-ui.gif)
 
@@ -42,42 +45,38 @@ The app speaks English and Serbian and follows the language of the phone.
 
 ## Hardware
 
-- Seeed Studio XIAO ESP32S3 Sense, or a XIAO ESP32S3 with a separate microphone
-- ST7735 0.96" 80x160 SPI display
-- 3.7 V lithium battery. The XIAO charges it by itself.
+- [Seeed Studio 0.96" IPS Display with a XIAO ESP32-S3 Plus](https://wiki.seeedstudio.com/getting_started_0.96_inch_display_esp32s3/).
+  The screen, the microphone and the motion sensor are on the board, and there is nothing to solder. Press the antenna from its package onto the small
+  round socket of the XIAO, because Bluetooth hardly reaches the phone without it.
+- 3.7 V lithium battery with a protection circuit and a 2-pin JST PH plug (2.0 mm). 500 mAh weighs about 10 g and is a good size
 
-The smaller ESP32-C3 SuperMini also works, without a microphone. It needs a charging module for the battery.
+Nothing else goes into the case. The two buttons of the board and its pads stay unused.
 
-| Display | XIAO ESP32S3 | ESP32-C3 SuperMini |
-|---|---|---|
-| VCC | 3V3 | 3V3 |
-| GND | GND | GND |
-| SCL | D8 (GPIO 7) | GPIO 4 |
-| SDA | D10 (GPIO 9) | GPIO 6 |
-| RES | D4 (GPIO 5) | GPIO 5 |
-| DC | D3 (GPIO 4) | GPIO 10 |
-| CS | D2 (GPIO 3) | GPIO 7 |
-| BLK | D5 (GPIO 6) | GPIO 3 |
+The board charges the battery over USB, but only while its slide switch is on **ON**. On **OFF** the battery is cut off from everything.
 
-The Sense has its microphone on the small board that comes with it. The camera on that board is not used.
-A separate microphone has to be a digital one, for example the INMP441. The firmware finds it by itself:
+⚠️ Batteries are sold with both polarities. The board has **+** and **-** printed next to the socket, so compare the wires with them before you plug
+the battery in. The wrong way round it can destroy the board.
 
-| INMP441 | XIAO ESP32S3 |
+The smaller ESP32-C3 SuperMini also works with a separate ST7735 0.96" 80x160 SPI display, but without the wake word and the gestures.
+It needs a charging module for the battery.
+
+| Display | ESP32-C3 SuperMini |
 |---|---|
-| VDD | 3V3 |
-| GND, L/R | GND |
-| SCK | D9 (GPIO 8) |
-| SD | D1 (GPIO 2) |
-| WS | D7 (GPIO 44) |
+| VCC | 3V3 |
+| GND | GND |
+| SCL | GPIO 4 |
+| SDA | GPIO 6 |
+| RES | GPIO 5 |
+| DC | GPIO 10 |
+| CS | GPIO 7 |
+| BLK | GPIO 3 |
 
-The pins are set in [`config.h`](firmware/src/config.h). GPIO 2, 8 and 9 decide how the C3 starts, so leave them free there.
-
-The battery level needs two equal resistors, for example 220 kΩ, as a divider from the battery to an analog pin: D0 (GPIO 1) on the XIAO,
-or one from GPIO 0 to 4 on the C3. Set `kBatteryPin` to that pin.
+The pins are set in [`config.h`](firmware/src/config.h). GPIO 2, 8 and 9 decide how the C3 starts, so leave them free.
+Its battery level needs two equal resistors, for example 220 kΩ, as a divider from the battery to a pin from GPIO 0 to 4. Set `kBatteryPin` to that pin.
 
 ⚠️ Do not connect USB to the SuperMini while the battery feeds its 5V pin. It has no protection between the two.
 
-The case for the new board is not ready yet.
+The case for the new board is not ready yet, and the gestures are only tested with computed movements so far.
 
 ## Build the firmware
 
@@ -88,8 +87,8 @@ cd firmware
 uvx --from platformio==6.2.0 pio run -e s3 -t upload
 ```
 
-For the SuperMini it is `-e c3`. The build downloads the wake words from [Espressif](https://github.com/espressif/esp-sr) and checks them.
-There are about a hundred more, see `custom_wake_words` in [`platformio.ini`](firmware/platformio.ini).
+For the SuperMini it is `-e c3`. "Hey, Vision" is a [model of our own](firmware/training/README.md). The build also downloads a few other wake words
+from [Espressif](https://github.com/espressif/esp-sr) and checks them. They have about a hundred more, see `custom_wake_words` in [`platformio.ini`](firmware/platformio.ini).
 
 The cable is only needed once. An app that was built after the firmware brings it along, and updates the glasses over Bluetooth.
 If a new version does not start properly, the glasses go back to the one before it.
@@ -97,7 +96,7 @@ If a new version does not start properly, the glasses go back to the one before 
 If the picture is shifted or the colors are wrong, change the panel settings in `config.h`.
 Mirrored text can be fixed in the app's settings.
 
-The protocol and the screens are tested on the computer:
+The protocol, the screens, the wake word and the gestures are tested on the computer:
 
 ```shell
 bash firmware/test/host/run.sh
@@ -126,6 +125,7 @@ Run the tests with `./gradlew testDebugUnitTest`.
 3. Allow notification access for messages and music. For an app installed from a file, Android first asks for **Allow restricted settings** in the app info.
 4. Start captions or ask something. The model for it is downloaded the first time, so use Wi-Fi.
 5. In the settings, allow commands while the phone is locked, and pick the wake word.
+6. To turn the screen on with a look up, switch that on in the settings. The glasses ask you once to look straight ahead and then up.
 
 The glasses listen for the wake word on their own chip. Until they hear it, no sound leaves them.
 
@@ -159,4 +159,6 @@ with the letters č, ć, š, ž and đ [added](app/tools/make_font.py). All othe
 Both are under the [SIL Open Font License](app/src/main/assets/OFL.txt).
 
 The weather comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) with places from [GeoNames](https://www.geonames.org/), and facts from [Wikipedia](https://en.wikipedia.org/) (CC BY-SA 4.0).
-The wake words are models from [ESP-SR](https://github.com/espressif/esp-sr) by Espressif, whose [license](app/src/main/assets/ESP-SR.txt) allows them on its own chips only.
+"Hey, Vision" learned from voices of [Piper](https://github.com/OHF-Voice/piper1-gpl) and recordings from [FLEURS](https://huggingface.co/datasets/google/fleurs),
+[LibriSpeech](https://www.openslr.org/12/), [MUSAN](https://www.openslr.org/17/) (CC BY 4.0) and [RIRS_NOISES](https://www.openslr.org/28/) (Apache 2.0).
+The other wake words are models from [ESP-SR](https://github.com/espressif/esp-sr) by Espressif, whose [license](app/src/main/assets/ESP-SR.txt) allows them on its own chips only.

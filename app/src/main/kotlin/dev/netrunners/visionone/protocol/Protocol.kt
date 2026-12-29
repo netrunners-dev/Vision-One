@@ -38,6 +38,16 @@ sealed interface PhoneMessage {
     /** What the microphone of the glasses is for. [word] is the place of the wake word among those of the glasses. */
     data class Microphone(val send: Boolean, val wake: Boolean, val word: Int) : PhoneMessage
 
+    /** What the motion sensor of the glasses is for. */
+    data class Motion(val doubleTap: Boolean, val lookUp: Boolean, val answers: Boolean, val takenOff: Boolean) : PhoneMessage
+
+    /** Teaches the glasses how the wearer looks up, or stops that. */
+    data class LearnLook(val on: Boolean) : PhoneMessage
+
+    /** Something to answer with the head within some [seconds]. Without them the question is over. */
+    data class Question(val seconds: Int, val text: String = "") : PhoneMessage
+    data class StepsToday(val steps: Int) : PhoneMessage
+
     /** A new program for the glasses of this many bytes follows. */
     data class Update(val size: Int) : PhoneMessage
 
@@ -45,13 +55,17 @@ sealed interface PhoneMessage {
         Hello -> Body(0x01).u8(Protocol.VERSION)
         is Time -> Body(0x02).u32(unixSeconds).u16(offsetMinutes).u8(if (is24Hour) 1 else 0)
         is SetMode -> Body(0x03).u8(mode.ordinal)
-        is Display -> Body(0x04).u8(brightness.coerceIn(0, 100)).u8(screenOffSeconds.coerceIn(0, 255)).u8(flags(mirror, rotated) or if (serbian) 4 else 0)
+        is Display -> Body(0x04).u8(brightness.coerceIn(0, 100)).u8(screenOffSeconds.coerceIn(0, 255)).u8(flags(mirror, rotated, serbian))
         is Caption -> Body(0x10).u16(line).u8(flags(final, translated)).text(text)
         is Assistant -> Body(0x11).u8(state.ordinal).text(text)
         is Notification -> Body(0x12).u8(seconds.coerceIn(0, 255)).str8(app).str8(title).text(body)
         is Music -> Body(0x13).u8(if (playing) 1 else 0).u16(position.coerceIn(0, 0xFFFF)).u16(duration.coerceIn(0, 0xFFFF)).str8(artist).text(title)
         is Timer -> Body(0x14).u32(seconds).text(label)
         is Microphone -> Body(0x05).u8(flags(send, wake)).u8(word)
+        is Motion -> Body(0x06).u8(flags(doubleTap, lookUp, answers, takenOff))
+        is LearnLook -> Body(0x07).u8(if (on) 1 else 0)
+        is Question -> Body(0x15).u8(seconds.coerceIn(0, 255)).text(text)
+        is StepsToday -> Body(0x16).u32(steps.toLong())
         is Update -> Body(0x20).u32(size.toLong())
     }.bytes()
 }
@@ -82,6 +96,16 @@ sealed interface GlassesMessage {
     /** The wake word was heard. The glasses are sending sound from now on. */
     data object Wake : GlassesMessage
 
+    /** What the wearer did with a finger or with the head. */
+    enum class Gesture : GlassesMessage { DoubleTap, Yes, No }
+
+    /** The steps since the glasses started. [start] is a number that changes when they start again. */
+    data class Steps(val start: Int, val count: Long) : GlassesMessage
+    data class Worn(val on: Boolean) : GlassesMessage
+
+    /** Whether the glasses know how the wearer looks up, or how far they are with learning it. */
+    enum class Look : GlassesMessage { Unknown, Straight, Up, Known, Failed }
+
     /** The glasses have everything before [offset] of a new program. */
     data class UpdateStatus(val state: State, val offset: Int) : GlassesMessage {
         enum class State { Receiving, Done, Failed }
@@ -103,6 +127,10 @@ sealed interface GlassesMessage {
                     0x82 -> Status(r.u8().takeIf { it <= 100 }, r.u16().takeIf { it > 0 })
                     0x83 -> Wake
                     0x84 -> UpdateStatus(UpdateStatus.State.entries.getOrElse(r.u8()) { UpdateStatus.State.Failed }, r.u32().toInt())
+                    0x85 -> Gesture.entries.getOrNull(r.u8())
+                    0x86 -> Steps(r.u16(), r.u32())
+                    0x87 -> Worn(r.u8() != 0)
+                    0x88 -> Look.entries.getOrNull(r.u8())
                     else -> null
                 }
             } catch (_: IndexOutOfBoundsException) {
@@ -179,7 +207,8 @@ internal fun String.utf8Prefix(max: Int): ByteArray {
     return bytes.copyOf(end)
 }
 
-private fun flags(bit0: Boolean, bit1: Boolean) = (if (bit0) 1 else 0) or (if (bit1) 2 else 0)
+/** The first one is the lowest bit. */
+private fun flags(vararg bits: Boolean) = bits.foldIndexed(0) { i, all, bit -> if (bit) all or (1 shl i) else all }
 
 private class Body(type: Int) {
     private val out = ByteArrayOutputStream().apply { write(type) }

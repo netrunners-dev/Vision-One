@@ -27,7 +27,12 @@ sealed interface LinkState {
 
     /** The glasses forgot this phone. The old pairing has to be removed in the Bluetooth settings. */
     data object PairAgain : LinkState
-    data class Connected(val info: GlassesMessage.Info, val status: GlassesMessage.Status? = null) : LinkState
+    data class Connected(
+        val info: GlassesMessage.Info,
+        val status: GlassesMessage.Status? = null,
+        val worn: Boolean = true,
+        val look: GlassesMessage.Look = GlassesMessage.Look.Unknown,
+    ) : LinkState
 
     /** The glasses are getting a new program. They start again when they have all of it. */
     data class Updating(val percent: Int) : LinkState
@@ -37,8 +42,8 @@ sealed interface LinkState {
 interface Glasses {
     val state: StateFlow<LinkState>
 
-    /** Emits when the glasses heard their wake word. [sound] then has everything that came after it. */
-    val wakes: Flow<Unit>
+    /** What the wearer does: says the wake word, makes a gesture or walks. After a wake word, [sound] has everything that was said next. */
+    val events: Flow<GlassesMessage>
 
     /** What the microphone of the glasses hears, as 16 kHz mono 16-bit PCM. They have to be told to send it. */
     fun sound(): Flow<ByteArray>
@@ -121,7 +126,9 @@ class Outbox {
 
     private fun replaces(new: PhoneMessage, old: PhoneMessage) = when (new) {
         is Caption -> old is Caption && old.line == new.line
-        is PhoneMessage.Time, is PhoneMessage.Display, is PhoneMessage.Music, is PhoneMessage.Timer, is PhoneMessage.Microphone -> new::class == old::class
+        is PhoneMessage.Time, is PhoneMessage.Display, is PhoneMessage.Music, is PhoneMessage.Timer, is PhoneMessage.Microphone,
+        is PhoneMessage.Motion, is PhoneMessage.LearnLook, is PhoneMessage.Question, is PhoneMessage.StepsToday,
+        -> new::class == old::class
         else -> false
     }
 

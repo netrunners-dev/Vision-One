@@ -55,6 +55,15 @@ class CommandsTest {
     }
 
     @Test
+    fun `steps of the user`() {
+        for (it in listOf("Koliko koraka sam napravio danas?", "Koliko imam koraka", "Koliko koraka", "Broj koraka danas", "How many steps did I take today?", "Show my steps")) {
+            assertEquals(it, Command.Steps, parse(it))
+        }
+        assertNull(parse("Koliko koraka ima do vrha kule?"))
+        assertNull(parse("How many steps does the Eiffel Tower have?"))
+    }
+
+    @Test
     fun `timers stay timers`() {
         assertEquals(Command.Timer(TimerRequest(300)), parse("Tajmer 5 minuta"))
         assertEquals(Command.Timer(TimerRequest(90)), parse("Set a timer for 90 seconds"))

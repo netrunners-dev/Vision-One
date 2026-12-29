@@ -17,6 +17,8 @@ constexpr uint32_t kEnterMs = 240;         // a new view rises and fades in
 constexpr uint32_t kHoldMs = 2500;         // before long text starts to scroll
 constexpr uint32_t kRowMs = 1500;          // time to scroll one row
 constexpr uint32_t kTimerDoneMs = 8000;
+constexpr uint32_t kAnsweredMs = 900;      // the answer to a question stays this long
+constexpr uint32_t kLearnedMs = 2500;
 constexpr size_t kMaxCaptionLines = 8;
 constexpr size_t kMaxAnswer = 4096;
 constexpr int kAnswerWidth = kWidth - 6;   // leaves room for the scroll mark
@@ -44,6 +46,15 @@ std::u32string fit(const std::u32string& s, const Font& f, int width) {
   while (!out.empty() && f.width(out + U"…") > width) out.pop_back();
   while (!out.empty() && out.back() == ' ') out.pop_back();
   return out + U"…";
+}
+
+// Pictures of a few blocks. Every row is a number, its highest bit is on the left.
+void blocks(Canvas& c, int x, int y, int size, int columns, std::initializer_list<uint16_t> rows, uint16_t color) {
+  for (const uint16_t row : rows) {
+    for (int i = 0; i < columns; ++i)
+      if (row >> (columns - 1 - i) & 1) c.rect(x + i * size, y, size, size, color);
+    y += size;
+  }
 }
 
 // Everything that moves or measures is made of square blocks, like the letters of the logo.
@@ -154,7 +165,7 @@ void Ui::setConnected(bool connected, uint32_t now) {
     captionTop_ = 0;
     answer_.clear();
     answerView_.restart(now);
-    notifying_ = false;
+    notifying_ = asking_ = false;
   }
   touch(now);
 }
@@ -182,6 +193,38 @@ void Ui::listen(bool on, uint32_t now) {
   touch(now);
 }
 
+bool Ui::tap(uint32_t now) {
+  const bool off = !screenOn(now);
+  touch(now);
+  if (off) return true;
+  switch (view()) {
+    case View::TimerDone: timerDone_ = false; return true;
+    case View::Notification: notifying_ = false; return true;
+    case View::Passkey:
+    case View::Update:
+    case View::Look: return true;  // there is nothing to change
+    default: return false;
+  }
+}
+
+void Ui::answer(bool yes, uint32_t now) {
+  answered_ = true, yes_ = yes;
+  askUntil_ = now + kAnsweredMs;
+  touch(now);
+}
+
+void Ui::setWorn(bool worn, uint32_t now) {
+  worn_ = worn;
+  touch(now);
+}
+
+void Ui::setLook(LookStep step, float progress, uint32_t now) {
+  if (step == look_ && std::fabs(progress - lookProgress_) < 0.02f) return;
+  if (step != look_) lookAt_ = now;
+  look_ = step, lookProgress_ = progress;
+  touch(now);
+}
+
 void Ui::enter(Mode mode, uint32_t now) {
   if (mode != mode_) {
     captions_.clear();
@@ -194,7 +237,11 @@ void Ui::enter(Mode mode, uint32_t now) {
 }
 
 bool Ui::screenOn(uint32_t now) const {
-  return screenOff_ == 0 || passkey_ >= 0 || update_ >= 0 || notifying_ || timerDone_ || now - lastActivity_ < screenOff_ * 1000u;
+  if (passkey_ >= 0 || update_ >= 0) return true;
+  if (!worn_) return false;
+  // Nobody should have to guess whether the assistant still listens or thinks.
+  if (mode_ == Mode::Assistant && (assistant_ == AssistantState::Listening || assistant_ == AssistantState::Thinking)) return true;
+  return screenOff_ == 0 || asking_ || notifying_ || timerDone_ || now - lastActivity_ < screenOff_ * 1000u;
 }
 
 void Ui::onMessage(const std::vector<uint8_t>& message, uint32_t now) {
@@ -294,6 +341,25 @@ void Ui::onMessage(const std::vector<uint8_t>& message, uint32_t now) {
       timerLabel_ = displayText(label);
       return touch(now);
     }
+    case Type::Question: {
+      const uint8_t seconds = r.u8();
+      const std::u32string text = displayText(r.text());
+      if (!r.ok()) return;
+      if (seconds == 0) {
+        if (asking_ && !answered_) asking_ = false, touch(now);  // an answer goes away by itself
+        return;
+      }
+      question_ = wrap(text, kText, kWidth);
+      if (asking_) shown_ = View::None;
+      asking_ = true, answered_ = false;
+      askAt_ = now, askUntil_ = now + seconds * 1000u;
+      return touch(now);
+    }
+    case Type::StepsToday: {
+      const uint32_t steps = r.u32();
+      if (r.ok() && steps != steps_) steps_ = steps, dirty_ = true;
+      return;
+    }
     default:
       return;
   }
@@ -302,6 +368,8 @@ void Ui::onMessage(const std::vector<uint8_t>& message, uint32_t now) {
 Ui::View Ui::view() const {
   if (passkey_ >= 0) return View::Passkey;
   if (update_ >= 0) return View::Update;
+  if (look_ != LookStep::Unknown) return View::Look;
+  if (asking_) return View::Question;
   if (timerDone_) return View::TimerDone;
   if (notifying_) return View::Notification;
   switch (mode_) {
@@ -316,8 +384,11 @@ Ui::View Ui::view() const {
 }
 
 bool Ui::render(Canvas& c, uint32_t now) {
+  if ((look_ == LookStep::Known || look_ == LookStep::Failed) && reached(now, lookAt_ + kLearnedMs)) look_ = LookStep::Unknown, touch(now);
+  if (asking_ && reached(now, askUntil_)) asking_ = false, touch(now);
   if (notifying_ && reached(now, notifyUntil_)) notifying_ = false, touch(now);
-  if (timing_ && reached(now, timerEnd_)) timing_ = false, timerDone_ = true, touch(now);
+  // A timer that ends during a question waits for the answer.
+  if (timing_ && reached(now, timerEnd_) && !asking_) timing_ = false, timerDone_ = true, timerEnd_ = now, touch(now);
   if (timerDone_ && reached(now, timerEnd_ + kTimerDoneMs)) timerDone_ = false, touch(now);
   // Keeps the clock right when the millisecond counter wraps after 49 days.
   if (hasTime_ && now - timeAt_ >= 3600000u) timeBase_ += 3600, timeAt_ += 3600000u;
@@ -345,6 +416,8 @@ bool Ui::render(Canvas& c, uint32_t now) {
   switch (current) {
     case View::Passkey: drawPasskey(c); return true;
     case View::Update: drawUpdate(c); return true;
+    case View::Look: drawLook(c); return true;
+    case View::Question: drawQuestion(c, now); return true;
     case View::TimerDone: drawTimerDone(c, now); return true;
     case View::Notification: drawNotification(c, now); return true;
     case View::Clock: drawClock(c, now); return true;
@@ -362,7 +435,10 @@ bool Ui::render(Canvas& c, uint32_t now) {
 void Ui::drawScroller(Canvas& c, Scroller& s, const Font& f, int top, int bottom, uint16_t color, uint32_t now) {
   const int view = bottom - top, total = static_cast<int>(s.rows.size()) * f.line, hidden = std::max(0, total - view);
   const bool moving = hidden > 0 && reached(now, s.holdUntil);
-  if (moving) s.offset = std::min<float>(hidden, s.offset + static_cast<float>(elapsed_ * f.line) / kRowMs);
+  if (moving && s.offset < hidden) {
+    s.offset = std::min<float>(hidden, s.offset + static_cast<float>(elapsed_ * f.line) / kRowMs);
+    lastActivity_ = now;  // the screen stays on until everything was there to read
+  }
   if (s.offset < hidden) redrawIn(now, moving ? kFrameMs : s.holdUntil - now);
   const int offset = static_cast<int>(s.offset);
   c.clip(0, top, kWidth, view, 0, 0, std::min(offset, 10), std::min(hidden - offset, 10));
@@ -409,6 +485,40 @@ void Ui::drawUpdate(Canvas& c) {
   blockBar(c, 62, 6, update_ / 100.0f);
 }
 
+void Ui::drawLook(Canvas& c) {
+  const bool up = look_ == LookStep::Up;
+  const char32_t* const text = look_ == LookStep::Straight ? (serbian_ ? U"Gledaj pravo" : U"Look straight ahead")
+                               : up                        ? (serbian_ ? U"Pogledaj gore" : U"Now look up")
+                               : look_ == LookStep::Known  ? (serbian_ ? U"Zapamćeno" : U"Got it")
+                                                           : (serbian_ ? U"Nije uspelo" : U"That did not work");
+  if (up) blocks(c, 66, 8, 4, 7, {0b0001000, 0b0011100, 0b0111110, 0b1111111}, kRed);
+  if (look_ == LookStep::Straight) c.rect(74, 10, 12, 12, kRed);
+  if (look_ == LookStep::Known) blocks(c, 64, 6, 4, 8, {0b00000001, 0b00000011, 0b10000110, 0b11001100, 0b01111000, 0b00110000}, kRed);
+  c.centered(kText, 34, text, kWhite);
+  if (up || look_ == LookStep::Straight) blockBar(c, 64, 6, lookProgress_);
+}
+
+// The arrows show how to answer.
+void Ui::drawQuestion(Canvas& c, uint32_t now) {
+  constexpr int kBottom = 52;
+  const int rows = std::min<int>(question_.size(), kBottom / kText.line);
+  for (int i = 0; i < rows; ++i) c.centered(kText, (kBottom - rows * kText.line) / 2 + i * kText.line, question_[i], kWhite);
+  const auto option = [&](bool yes, const char32_t* text) {
+    if (answered_ && yes != yes_) return;
+    const int width = 20 + kSmall.width(text), x = (yes ? kWidth / 4 : kWidth * 3 / 4) - width / 2;
+    if (yes)
+      blocks(c, x + 2, 55, 2, 5, {0b00100, 0b01110, 0b11111, 0, 0, 0b11111, 0b01110, 0b00100}, kRed);
+    else
+      blocks(c, x - 1, 58, 2, 8, {0b00100100, 0b01100110, 0b11100111, 0b01100110, 0b00100100}, kRed);
+    c.text(kSmall, x + 20, 55, text, answered_ ? kWhite : kSoft);
+  };
+  option(true, serbian_ ? U"Da" : U"Yes");
+  option(false, serbian_ ? U"Ne" : U"No");
+  if (answered_) return redrawIn(now, askUntil_ - now);
+  blockBar(c, 77, 2, static_cast<float>(askUntil_ - now) / (askUntil_ - askAt_));
+  redrawIn(now, std::min<uint32_t>(100, askUntil_ - now));
+}
+
 void Ui::drawTimerDone(Canvas& c, uint32_t now) {
   // Corners and sides take turns.
   blockRing(c, 64, 9, 10, 1, (now - timerEnd_) / 300 % 2 ? 0xAA : 0x55);
@@ -421,6 +531,7 @@ void Ui::drawClock(Canvas& c, uint32_t now) {
   constexpr int kRow = 62;
   std::u32string left;
   if (hasTime_) {
+    const int top = steps_ ? 18 : 13;  // makes room for the steps
     const uint32_t local = unixNow(now) + utcOffset_;
     unsigned hour = local / 3600 % 24;
     if (!clock24_) hour = hour % 12 ? hour % 12 : 12;
@@ -429,14 +540,22 @@ void Ui::drawClock(Canvas& c, uint32_t now) {
     std::snprintf(minutes, sizeof minutes, "%02u", unsigned(local / 60 % 60));
     // The last digit ends with a gap that does not count.
     int x = (kWidth + 6 - kClock.width(ascii(hours) + U":" + ascii(minutes))) / 2;
-    c.text(kClock, x, 13, ascii(hours), kWhite);
-    c.text(kClock, x += kClock.width(ascii(hours)), 13, U":", kRed);
-    c.text(kClock, x + kClock.width(U":"), 13, ascii(minutes), kWhite);
+    c.text(kClock, x, top, ascii(hours), kWhite);
+    c.text(kClock, x += kClock.width(ascii(hours)), top, U":", kRed);
+    c.text(kClock, x + kClock.width(U":"), top, ascii(minutes), kWhite);
     left = dateText(local / 86400);
     redrawIn(now, 60000 - (local % 60 * 1000 + (now - timeAt_) % 1000));
   } else {
     c.text(kTitle, 41, 6, U"VISION", kWhite);
     c.text(kCode, 40, 26, U"ONE", kRed);
+  }
+  if (steps_ && hasTime_) {
+    std::string digits = std::to_string(steps_);
+    for (int i = static_cast<int>(digits.size()) - 3; i > 0; i -= 3) digits.insert(i, serbian_ ? "." : ",");
+    const std::u32string text(digits.begin(), digits.end());
+    const int x = (kWidth - kSmall.width(text) - 15) / 2;
+    blocks(c, x, 3, 1, 10, {0b0110000000, 0b1111000000, 0b1111000000, 0b1111000110, 0b0110001111, 0b0000001111, 0b1110001111, 0b1110000110, 0b0000000000, 0b0000000111, 0b0000000111}, kRed);
+    c.text(kSmall, x + 15, 0, text, kGrey);
   }
   if (!connected_) left = serbian_ ? U"Nema telefona" : U"No phone";
   int end = 0;

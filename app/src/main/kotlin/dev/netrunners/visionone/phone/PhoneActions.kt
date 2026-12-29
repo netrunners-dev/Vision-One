@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Resources
+import android.icu.text.NumberFormat
 import android.icu.text.TimeZoneNames
 import android.icu.util.TimeZone
 import android.icu.util.ULocale
@@ -23,8 +24,10 @@ import dev.netrunners.visionone.R
 import dev.netrunners.visionone.SettingsStore
 import dev.netrunners.visionone.ai.Language
 import dev.netrunners.visionone.localized
+import dev.netrunners.visionone.protocol.GlassesMessage.Gesture
 import dev.netrunners.visionone.session.Choice
 import dev.netrunners.visionone.session.Command
+import dev.netrunners.visionone.session.Controller
 import dev.netrunners.visionone.session.MusicAction
 import dev.netrunners.visionone.session.Phone
 import dev.netrunners.visionone.session.Reply
@@ -40,9 +43,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,10 +67,11 @@ class PhoneActions(
     private val reminders: Reminders,
     private val web: Web,
     private val music: () -> MusicRelay,
+    private val controller: () -> Controller,
 ) : Phone {
     private val _call = MutableStateFlow<PendingCall?>(null)
     val call: StateFlow<PendingCall?> = _call.asStateFlow()
-    private var calling: Job? = null
+    private var callGoes: CompletableDeferred<Boolean>? = null
 
     override suspend fun run(command: Command, language: Language): Reply {
         val texts = localized(app, language)
@@ -80,13 +85,13 @@ class PhoneActions(
             is Command.Music -> music(command.action, texts)
             is Command.Open -> open(command.app, texts)
             is Command.Show -> Reply(texts.getString(R.string.reply_show))
+            is Command.Steps -> steps(texts)
             is Command.Weather -> weather(command, language, texts)
         }
     }
 
     fun cancelCall() {
-        calling?.cancel()
-        _call.value = null
+        callGoes?.complete(false)
     }
 
     private fun alarm(at: LocalTime, texts: Resources): Reply {
@@ -106,17 +111,37 @@ class PhoneActions(
     private suspend fun call(command: Command.Call, texts: Resources): Reply {
         val (contact, problem) = contact(command.who, texts, Manifest.permission.CALL_PHONE) { command.copy(who = it) }
         if (contact == null) return problem!!
-        calling?.cancel()
-        calling = scope.launch {
-            for (left in CALL_DELAY downTo 1) {
-                _call.value = PendingCall(contact.name, contact.number, left)
-                delay(1.seconds)
+        cancelCall()
+        val goes = CompletableDeferred<Boolean>()
+        callGoes = goes
+        // The call does not depend on the assistant, which may already do something else.
+        scope.launch {
+            val countdown = launch {
+                for (left in CALL_DELAY downTo 1) {
+                    _call.value = PendingCall(contact.name, contact.number, left)
+                    delay(1.seconds)
+                }
+                goes.complete(true)
             }
+            val question = launch {
+                controller().confirm(texts.getString(R.string.calling, contact.name), CALL_DELAY.seconds)?.let { goes.complete(it == Gesture.Yes) }
+            }
+            val go = goes.await()
+            question.cancel()
+            countdown.cancelAndJoin()
             _call.value = null
             @SuppressLint("MissingPermission") // asked for with the contacts
-            app.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", contact.number, null), Bundle())
+            if (go) app.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", contact.number, null), Bundle())
         }
-        return Reply(texts.getString(R.string.reply_call, contact.name))
+        // Glasses that ask show the question meanwhile. Others have to say right away what is going to happen.
+        val stopped = controller().canAsk && !goes.await()
+        return Reply(texts.getString(if (stopped) R.string.reply_no_call else R.string.reply_call, contact.name))
+    }
+
+    private fun steps(texts: Resources): Reply {
+        val steps = controller().stepsToday.value ?: return Reply(texts.getString(R.string.reply_no_steps))
+        val number = NumberFormat.getIntegerInstance(locale(texts)).format(steps)
+        return Reply(texts.getQuantityString(R.plurals.reply_steps, steps, number))
     }
 
     /** Opens the message for the user to check and send. */

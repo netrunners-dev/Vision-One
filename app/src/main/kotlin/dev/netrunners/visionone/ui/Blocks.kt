@@ -172,6 +172,22 @@ fun Equalizer(moving: Boolean, columns: Int, modifier: Modifier = Modifier, colo
     }
 }
 
+/** Compares some numbers in columns of [rows] blocks. The last one is the one that matters now. */
+@Composable
+fun BlockColumns(values: List<Int>, rows: Int, modifier: Modifier = Modifier) = Canvas(modifier) {
+    val gap = 2.dp.toPx()
+    val width = (size.width + gap) / values.size - gap
+    val height = (size.height + gap) / rows - gap
+    val most = values.max().coerceAtLeast(1)
+    values.forEachIndexed { x, value ->
+        val lit = if (value == 0) 0 else (rows * value.toFloat() / most).roundToInt().coerceAtLeast(1)
+        for (y in 0 until rows) {
+            val color = if (y >= lit) White.copy(alpha = 0.1f) else if (x == values.lastIndex) Red else White.copy(alpha = 0.6f)
+            drawRect(color, Offset(x * (width + gap), size.height - (y + 1) * (height + gap) + gap), Size(width, height))
+        }
+    }
+}
+
 /** Counts up while on screen. */
 @Composable
 fun ticks(every: Long): Int {

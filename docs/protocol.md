@@ -59,11 +59,15 @@ The length of a message is known from its last frame. Receivers ignore unknown t
 | `0x03` | MODE | `u8` mode |
 | `0x04` | DISPLAY | `u8` brightness 0 to 100, `u8` screen-off delay in seconds (0 = never), `u8` flags: bit 0 = mirror, bit 1 = rotate 180°, bit 2 = texts in Serbian |
 | `0x05` | MICROPHONE | `u8` flags: bit 0 = send sound, bit 1 = listen for the wake word; `u8` wake word, counted from 0 in the order of INFO |
+| `0x06` | MOTION | `u8` what the motion sensor is for: bit 0 = double tap, bit 1 = looking up, bit 2 = answers with the head, bit 3 = taking the glasses off |
+| `0x07` | LEARN_LOOK | `u8` 1 = learn how the wearer looks up, 0 = stop |
 | `0x10` | CAPTION | `u16` line id, `u8` flags: bit 0 = final, bit 1 = translated; `text` |
 | `0x11` | ASSISTANT | `u8` state; `text` |
 | `0x12` | NOTIFICATION | `u8` seconds to show, `str8` app, `str8` title, `text` body |
 | `0x13` | MUSIC | `u8` 1 when playing, `u16` position in seconds, `u16` duration in seconds, `str8` artist, `text` title |
 | `0x14` | TIMER | `u32` seconds left (0 = stop), `text` label |
+| `0x15` | QUESTION | `u8` seconds to answer (0 = the question is over), `text` |
+| `0x16` | STEPS_TODAY | `u32` steps, shown on the clock (0 = none) |
 | `0x20` | UPDATE | `u32` size of a new program in bytes (0 = stop) |
 
 Modes: `0` clock, `1` captions, `2` assistant, `3` music.
@@ -74,6 +78,8 @@ ASSISTANT states: `0` listening, `1` thinking, `2` answer text to append, `3` an
 
 NOTIFICATION is shown over the current mode and then the glasses return to it. TIMER also runs in every mode.
 
+QUESTION is shown over everything else, until it is answered with a GESTURE or its time is over. The answer then stays for a moment.
+
 ### Glasses to phone
 
 | Type | Name | Body |
@@ -82,14 +88,31 @@ NOTIFICATION is shown over the current mode and then the glasses return to it. T
 | `0x82` | STATUS | `u8` battery percent (255 = unknown), `u16` battery millivolts (0 = unknown) |
 | `0x83` | WAKE | |
 | `0x84` | UPDATE_STATUS | `u8` state: `0` receiving, `1` done, `2` failed; `u32` offset up to which the program has arrived |
+| `0x85` | GESTURE | `u8`: `0` double tap, `1` nod, `2` shake of the head |
+| `0x86` | STEPS | `u16` random number of this start, `u32` steps since then |
+| `0x87` | WORN | `u8` 0 when the glasses are taken off |
+| `0x88` | LOOK | `u8`: `0` they do not know how the wearer looks up, `1` they learn how it is to look straight ahead, `2` they learn how it is to look up, `3` they know it, `4` learning failed |
 
-INFO answers HELLO. STATUS follows INFO, and is sent again when the percentage changes.
+INFO answers HELLO. STATUS follows INFO, and is sent again when the percentage changes. Glasses with a motion sensor also send LOOK, WORN and STEPS then.
 
-Boards: `1` ESP32-C3 SuperMini, `2` ESP32-S3.
+Boards: `1` ESP32-C3 SuperMini, `2` Seeed Studio 0.96" display with a XIAO ESP32-S3 Plus.
 
 Capabilities: bit 0 = battery level, bit 1 = backlight control, bit 2 = microphone, bit 3 = motion sensor, bit 4 = updates over Bluetooth. The app hides what the glasses do not have.
 
 The build differs between any two programs, also when they have the same version. It is the start of `app_elf_sha256`, which is at offset `0xB0` of the program's file. The version stands in the file after the text `vision-one-firmware `.
+
+## Motion
+
+The sensor finds double taps and counts steps by itself. The glasses work out the rest, and only do what MOTION allows.
+
+- **Double tap**: turns the screen on when it is off, or puts away a message. Otherwise the phone gets a GESTURE and shows its next screen.
+- **Looking up** turns the screen on, or keeps it on. It never turns it off, that is up to the delay in DISPLAY.
+  It does not matter how the sensor sits in the case, because the glasses learn it: after LEARN_LOOK they ask the wearer to look straight ahead and then up,
+  tell the phone about every step with LOOK, and keep the result when they are off.
+- **Nodding and shaking the head** only count while there is a QUESTION. The phone gets a GESTURE.
+- **Taking the glasses off**: after 20 seconds without the smallest movement, the screen and the microphone turn off. They come back when somebody picks the glasses up. WORN tells the phone.
+- **Steps**: the glasses send STEPS at most every 10 seconds. The phone adds them up for each day and answers with STEPS_TODAY.
+  The random number changes when the glasses start again and count from zero.
 
 ## Sound
 
@@ -113,7 +136,7 @@ A new program has to receive HELLO from a paired phone once. If the glasses star
 1. The phone connects, raises the MTU, subscribes to TX and SOUND, and sends HELLO.
 2. The glasses answer with INFO and STATUS.
 3. If the protocol versions differ, the app says which side needs an update and sends nothing else.
-4. The phone sends TIME, DISPLAY, MICROPHONE and MODE, then the content of the current mode.
+4. The phone sends TIME, DISPLAY, MICROPHONE, MOTION and MODE, then the content of the current mode.
 
 When the link drops, the glasses return to the clock, keep counting time and advertise again. The phone reconnects on its own.
 

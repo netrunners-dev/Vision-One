@@ -16,6 +16,8 @@ import dev.netrunners.visionone.phone.PhoneActions
 import dev.netrunners.visionone.phone.Reminders
 import dev.netrunners.visionone.protocol.PhoneMessage
 import dev.netrunners.visionone.session.Controller
+import dev.netrunners.visionone.session.Steps
+import dev.netrunners.visionone.session.stepsFile
 import dev.netrunners.visionone.web.Web
 import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
@@ -52,10 +54,11 @@ class Graph(app: Application) {
     val permissions = Permissions(app)
     val association = Association(app)
     val reminders = Reminders(app, scope) { controller.notification("", app.getString(R.string.reminder), it.what) }
+    val steps = Steps(app.stepsFile, scope)
     private val web = Web()
-    val phone = PhoneActions(app, scope, settings, permissions, association, reminders, web) { music }
+    val phone = PhoneActions(app, scope, settings, permissions, association, reminders, web, { music }, { controller })
     val controller: Controller = Controller(
-        scope, glasses, createEngine(app), settings, phone, web, ::createMicrophone, preview::send,
+        scope, glasses, createEngine(app), settings, steps, phone, web, ::createMicrophone, preview::send,
         time = {
             val now = System.currentTimeMillis()
             PhoneMessage.Time(now / 1000, TimeZone.getDefault().getOffset(now) / 60_000, DateFormat.is24HourFormat(app))

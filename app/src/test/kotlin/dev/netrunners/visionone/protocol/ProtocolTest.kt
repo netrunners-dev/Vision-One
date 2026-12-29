@@ -60,6 +60,10 @@ class ProtocolTest {
             "timer" to Timer(300, "Čaj"),
             "microphone" to Microphone(send = true, wake = true, word = 1),
             "update" to Update(1_993_374),
+            "motion" to PhoneMessage.Motion(doubleTap = true, lookUp = false, answers = true, takenOff = true),
+            "learn_look" to PhoneMessage.LearnLook(true),
+            "question" to PhoneMessage.Question(8, "Luka Rakić zove"),
+            "steps_today" to PhoneMessage.StepsToday(6240),
         )
         for ((name, message) in messages) assertEquals(name, expected[name], message.encode().hex())
 
@@ -73,6 +77,10 @@ class ProtocolTest {
         )
         assertEquals(GlassesMessage.Status(76, 3912), GlassesMessage.decode(expected.getValue("status").bytes()))
         assertEquals(GlassesMessage.Wake, GlassesMessage.decode(expected.getValue("wake").bytes()))
+        assertEquals(GlassesMessage.Gesture.Yes, GlassesMessage.decode(expected.getValue("gesture").bytes()))
+        assertEquals(GlassesMessage.Steps(0xBEEF, 70_000), GlassesMessage.decode(expected.getValue("steps").bytes()))
+        assertEquals(GlassesMessage.Worn(false), GlassesMessage.decode(expected.getValue("worn").bytes()))
+        assertEquals(GlassesMessage.Look.Up, GlassesMessage.decode(expected.getValue("look").bytes()))
         assertEquals(GlassesMessage.UpdateStatus(GlassesMessage.UpdateStatus.State.Receiving, 4320), GlassesMessage.decode(expected.getValue("update_status").bytes()))
     }
 
@@ -143,6 +151,7 @@ class ProtocolTest {
         assertNull(GlassesMessage.decode(frame(0x81, 1, 1)))
         assertNull(GlassesMessage.decode(frame(0x81, 1, 1, 160, 80, 0, 0, 9, 65)))
         assertNull(GlassesMessage.decode(frame(0x99, 1)))
+        assertNull(GlassesMessage.decode(frame(0x85, 9)))
         assertEquals(GlassesMessage.Status(null, null), GlassesMessage.decode(frame(0x82, 255, 0, 0)))
     }
 }

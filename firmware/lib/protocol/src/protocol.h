@@ -20,21 +20,42 @@ enum class Type : uint8_t {
   Mode = 0x03,
   Display = 0x04,
   Microphone = 0x05,
+  Motion = 0x06,
+  LearnLook = 0x07,
   Caption = 0x10,
   Assistant = 0x11,
   Notification = 0x12,
   Music = 0x13,
   Timer = 0x14,
+  Question = 0x15,
+  StepsToday = 0x16,
   Update = 0x20,
   Info = 0x81,
   Status = 0x82,
   Wake = 0x83,
   UpdateStatus = 0x84,
+  Gesture = 0x85,
+  Steps = 0x86,
+  Worn = 0x87,
+  Look = 0x88,
 };
 
 enum class Mode : uint8_t { Clock = 0, Captions = 1, Assistant = 2, Music = 3 };
 
 enum class AssistantState : uint8_t { Listening = 0, Thinking = 1, Append = 2, Done = 3, Error = 4 };
+
+// What the motion sensor is used for.
+enum MotionFlag : uint8_t {
+  kMotionTap = 1 << 0,
+  kMotionLook = 1 << 1,
+  kMotionAnswer = 1 << 2,
+  kMotionWorn = 1 << 3,
+};
+
+enum class Gesture : uint8_t { DoubleTap = 0, Yes = 1, No = 2 };
+
+// How far the glasses are with learning what it means to look up.
+enum class LookStep : uint8_t { Unknown = 0, Straight = 1, Up = 2, Known = 3, Failed = 4 };
 
 enum Capability : uint16_t {
   kCapBattery = 1 << 0,

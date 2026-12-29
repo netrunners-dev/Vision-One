@@ -25,6 +25,12 @@ class Ui {
   void setBattery(int percent);                 // negative means unknown
   void setUpdate(int percent, uint32_t now);    // progress of a new program, negative hides it
   void listen(bool on, uint32_t now);           // the assistant before the phone says so, or the clock again
+  void touch(uint32_t now);                     // turns the screen on, or keeps it on
+  bool tap(uint32_t now);                       // a double tap, false when only the phone knows what to do
+  bool asking() const { return asking_ && !answered_ && view() == View::Question; }
+  void answer(bool yes, uint32_t now);
+  void setWorn(bool worn, uint32_t now);
+  void setLook(LookStep step, float progress, uint32_t now);
 
   // Redraws when something changed or moves. Returns true when the canvas has a new picture.
   // Draws nothing while the screen is off.
@@ -36,7 +42,7 @@ class Ui {
   bool rotated() const { return rotated_; }
 
  private:
-  enum class View : uint8_t { None, Passkey, Update, TimerDone, Notification, Clock, Captions, Listening, Thinking, Answer, Music };
+  enum class View : uint8_t { None, Passkey, Update, Look, Question, TimerDone, Notification, Clock, Captions, Listening, Thinking, Answer, Music };
 
   struct Line {
     uint16_t id;
@@ -51,7 +57,6 @@ class Ui {
     void restart(uint32_t now);
   };
 
-  void touch(uint32_t now);
   void redrawIn(uint32_t now, uint32_t ms);
   View view() const;
   void enter(Mode mode, uint32_t now);
@@ -59,6 +64,8 @@ class Ui {
   void drawTitle(Canvas& c, const std::u32string& s, int x, int y, int width, bool centered, uint32_t since, uint32_t now);
   void drawPasskey(Canvas& c);
   void drawUpdate(Canvas& c);
+  void drawLook(Canvas& c);
+  void drawQuestion(Canvas& c, uint32_t now);
   void drawTimerDone(Canvas& c, uint32_t now);
   void drawClock(Canvas& c, uint32_t now);
   void drawCaptions(Canvas& c, uint32_t now);
@@ -78,6 +85,11 @@ class Ui {
   bool connected_ = false;
   int32_t passkey_ = -1;
   int battery_ = -1, update_ = -1;
+  bool worn_ = true;
+  uint32_t steps_ = 0;
+  LookStep look_ = LookStep::Unknown;
+  float lookProgress_ = 0;
+  uint32_t lookAt_ = 0;
   Mode mode_ = Mode::Clock;
 
   bool hasTime_ = false, clock24_ = true;
@@ -98,6 +110,10 @@ class Ui {
   uint32_t notifyAt_ = 0, notifyUntil_ = 0;
   std::u32string notifyApp_, notifyTitle_;
   Scroller notifyView_;
+
+  bool asking_ = false, answered_ = false, yes_ = false;
+  uint32_t askAt_ = 0, askUntil_ = 0;
+  std::vector<std::u32string> question_;
 
   bool playing_ = false;
   uint16_t position_ = 0, duration_ = 0;

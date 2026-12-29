@@ -29,6 +29,9 @@ sealed interface Command {
     /** Changes what the glasses show. The clock is also what is left when something ends. */
     data class Show(val mode: Mode) : Command
 
+    /** How far the user walked today. */
+    data object Steps : Command
+
     /** Without a [place] it is where the user lives, without a [day] it is now. */
     data class Weather(val place: String?, val day: LocalDate?) : Command
 }
@@ -40,7 +43,7 @@ sealed interface Command {
 fun parseCommand(spoken: String, now: LocalDateTime, last: Command? = null): Command? {
     val text = Words(spoken)
     return text.show() ?: text.music() ?: text.call() ?: text.message() ?: text.alarm(now) ?: text.reminder(now) ?: parseTimer(spoken)?.let(Command::Timer)
-        ?: text.open() ?: text.weather(now) ?: text.followUp(now, last)
+        ?: text.open() ?: text.steps() ?: text.weather(now) ?: text.followUp(now, last)
 }
 
 /** The words as they were said, and in a plain form that is easy to compare: "Pošalji" is "posalji". */
@@ -122,6 +125,13 @@ private class Words(spoken: String) {
     fun open(): Command.Open? {
         if (word(0) !in setOf("otvori", "otvoris", "open", "launch")) return null
         return from(1).removePrefix("the ").removePrefix("aplikaciju ").takeIf { it.isNotEmpty() }?.let(Command::Open)
+    }
+
+    /** About the user, and not about the stairs of a tower. */
+    fun steps(): Command.Steps? {
+        val asks = ("koliko" in words || "broj" in words) && words.any { it.startsWith("korak") } || "steps" in words && ("many" in words || "my" in words)
+        val own = setOf("sam", "danas", "moj", "imam", "i", "my", "today")
+        return Command.Steps.takeIf { asks && (words.size <= 2 || words.any(own::contains)) }
     }
 
     fun weather(now: LocalDateTime): Command.Weather? {
