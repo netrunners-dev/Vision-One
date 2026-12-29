@@ -17,6 +17,7 @@ constexpr char kService[] = "7a1e0001-5b0c-4f7e-9d3a-56495349304e";
 constexpr char kRx[] = "7a1e0002-5b0c-4f7e-9d3a-56495349304e";
 constexpr char kTx[] = "7a1e0003-5b0c-4f7e-9d3a-56495349304e";
 constexpr size_t kMaxQueued = 32;
+constexpr uint32_t kPairingMs = 60000;
 
 // BLE callbacks run in the NimBLE task. They only queue events for the main loop.
 std::mutex mutex;
@@ -25,6 +26,8 @@ vo::Assembler assembler;  // NimBLE task only
 vo::Framer framer;        // main loop only
 NimBLECharacteristic* tx = nullptr;
 std::atomic<uint16_t> connection{BLE_HS_CONN_HANDLE_NONE};
+std::atomic<bool> trusted{false};
+std::atomic<uint32_t> connectedAt{0};
 
 void queue(Event event) {
   std::lock_guard<std::mutex> lock(mutex);
@@ -35,6 +38,8 @@ void queue(Event event) {
 class ServerCallbacks : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer* server, NimBLEConnInfo& info) override {
     assembler.reset();
+    trusted = false;
+    connectedAt = millis();
     connection = info.getConnHandle();
     // 30 to 50 ms, and the glasses may skip four turns when idle. Saves power and still feels instant.
     server->updateConnParams(info.getConnHandle(), 24, 40, 4, 400);
@@ -50,10 +55,12 @@ class ServerCallbacks : public NimBLEServerCallbacks {
   }
   void onAuthenticationComplete(NimBLEConnInfo& info) override {
     queue({Event::PairingDone});
-    if (info.isAuthenticated())
+    if (info.isAuthenticated()) {
+      trusted = true;
       queue({Event::Connected});
-    else
+    } else {
       NimBLEDevice::getServer()->disconnect(info.getConnHandle());
+    }
   }
 };
 
@@ -91,6 +98,13 @@ void begin() {
 }
 
 bool poll(Event& event) {
+  // Someone who connects but never pairs must not keep the owner out.
+  const uint16_t handle = connection;
+  if (handle != BLE_HS_CONN_HANDLE_NONE && !trusted && millis() - connectedAt > kPairingMs) {
+    connectedAt = millis();
+    NimBLEDevice::getServer()->disconnect(handle);
+  }
+
   std::lock_guard<std::mutex> lock(mutex);
   if (events.empty()) return false;
   event = std::move(events.front());
